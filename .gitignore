@@ -74,3 +74,5 @@ packages/nexa_http_native_macos/macos/Flutter/ephemeral/
 /.roo/
 /.trae/
 /.windsurf/
+# Library package: do not commit lockfile
+packages/nexa_http_dio/pubspec.lock
