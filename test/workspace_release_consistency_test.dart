@@ -3,30 +3,12 @@ import 'dart:io';
 import 'package:test/test.dart';
 
 void main() {
-  test(
-    'platform build hooks delegate artifact preparation to internal module',
-    () {
-      for (final path in <String>[
-        'packages/nexa_http_native_android/hook/build.dart',
-        'packages/nexa_http_native_ios/hook/build.dart',
-        'packages/nexa_http_native_macos/hook/build.dart',
-        'packages/nexa_http_native_windows/hook/build.dart',
-      ]) {
-        final hook = File(path).readAsStringSync();
-        expect(
-          hook,
-          contains('prepareNexaHttpNativeCarrierArtifact'),
-          reason: path,
-        );
-        expect(hook, isNot(contains('Process.run')), reason: path);
-        expect(
-          hook,
-          isNot(contains('materializeNexaHttpNativeReleaseArtifact')),
-          reason: path,
-        );
-      }
-    },
-  );
+  test('root build hook delegates artifact preparation cleanly', () {
+    final hook = File('hook/build.dart').readAsStringSync();
+    expect(hook, contains('prepareNexaHttpNativeArtifact'));
+    expect(hook, isNot(contains('Process.run')));
+    expect(hook, isNot(contains('materializeNexaHttpNativeReleaseArtifact')));
+  });
 
   test('macOS native build configures the Xcode SDK', () {
     final commonScript = File(

@@ -102,13 +102,16 @@ String buildReleasedConsumerPubspec({
   if (resolvedRef.isEmpty || resolvedRef == 'vX.Y.Z') {
     throw StateError('Released consumer requires a real git ref');
   }
-  final carrier = switch (targetOS) {
-    'android' => 'nexa_http_native_android',
-    'ios' => 'nexa_http_native_ios',
-    'macos' => 'nexa_http_native_macos',
-    'windows' => 'nexa_http_native_windows',
-    _ => throw StateError('No released consumer carrier for $targetOS'),
+  const supportedPlatforms = <String>{
+    'android',
+    'ios',
+    'macos',
+    'windows',
+    'linux',
   };
+  if (!supportedPlatforms.contains(targetOS)) {
+    throw StateError('Unsupported released consumer platform: $targetOS');
+  }
   return '''
 name: nexa_http_released_consumer_fixture
 publish_to: none
@@ -123,11 +126,5 @@ dependencies:
     git:
       url: $resolvedRepoUrl
       ref: $resolvedRef
-      path: packages/nexa_http
-  $carrier:
-    git:
-      url: $resolvedRepoUrl
-      ref: $resolvedRef
-      path: packages/$carrier
 ''';
 }

@@ -5,7 +5,11 @@ import 'package:test/test.dart';
 import 'package:yaml/yaml.dart';
 
 void main() {
-  test('workspace exposes only the nexa_http package family', () {
+  test('workspace uses root nexa_http plus optional nexa_http_dio only', () {
+    final rootPubspec =
+        loadYaml(File('pubspec.yaml').readAsStringSync()) as YamlMap;
+    expect(rootPubspec['name'], 'nexa_http');
+
     final packagesDir = Directory(p.join(Directory.current.path, 'packages'));
     final packageNames = packagesDir
         .listSync()
@@ -16,13 +20,6 @@ void main() {
         .whereType<String>()
         .toSet();
 
-    expect(packageNames, contains('nexa_http'));
-    expect(packageNames, contains('nexa_http_native_internal'));
-    expect(packageNames, contains('nexa_http_native_android'));
-    expect(packageNames, contains('nexa_http_native_ios'));
-    expect(packageNames, contains('nexa_http_native_macos'));
-    expect(packageNames, contains('nexa_http_native_windows'));
-    expect(packageNames, isNot(contains('nexa_http_runtime')));
-    expect(packageNames, isNot(contains('nexa_http_distribution')));
+    expect(packageNames, const <String>{'nexa_http_dio'});
   });
 }

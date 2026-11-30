@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -167,7 +167,7 @@ void main() {
       receivedArtifacts!.keys.map((target) => target.targetOS).toSet(),
       <String>{'macos'},
     );
-    expect(receivedArtifacts, hasLength(2));
+    expect(receivedArtifacts, hasLength(1));
     expect(receivedCandidateRef, '20c3786');
   });
 
@@ -213,17 +213,15 @@ void main() {
             digests[p.basename(file.path)]!,
       );
 
-      expect(proofs, hasLength(2));
+      expect(proofs, hasLength(1));
       expect(proofs.map((proof) => proof.target.targetOS).toSet(), <String>{
         'macos',
       });
       expect(proofs.map((proof) => proof.target.targetArchitecture), <String>[
         'arm64',
-        'x64',
       ]);
       expect(proofs.map((proof) => proof.sha256), <String>[
         arm64Digest,
-        x64Digest,
       ]);
       for (final proof in proofs) {
         final target = nexaHttpSupportedNativeTargets.singleWhere(
@@ -338,7 +336,7 @@ void main() {
       final runtimeProofTracker = ExternalRuntimeProofMarkerTracker();
       final consumer = createCandidateRuntimeConsumer(
         workspaceRoot: Directory.current.path,
-        fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+        fixtureUrl: Uri.parse('https://httpbin.org'),
         deviceId: 'macos-id',
         runCommand: (command) async {
           commands.add(command);
@@ -384,7 +382,7 @@ void main() {
         expect(command.environment, isEmpty);
       }
       expect(consumerPubspec, contains('hooks:'));
-      expect(consumerPubspec, contains('nexa_http_native_macos:'));
+      expect(consumerPubspec, contains('nexa_http:'));
       expect(
         consumerPubspec,
         contains('candidate_directory: "file:///staged/candidate"'),
@@ -403,9 +401,6 @@ void main() {
       const arm64Digest =
           'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
           'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
-      const x64Digest =
-          'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb'
-          'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
       final macosTargets = nexaHttpSupportedNativeTargets
           .where((target) => target.targetOS == 'macos')
           .toList(growable: false);
@@ -415,8 +410,7 @@ void main() {
         sdkRef: '20c3786',
         digest: List<String>.filled(64, 'd').join(),
         artifactDigests: <String, String>{
-          macosTargets[0].releaseAssetFileName: arm64Digest,
-          macosTargets[1].releaseAssetFileName: x64Digest,
+          macosTargets.single.releaseAssetFileName: arm64Digest,
         },
         artifactFiles: <String, File>{
           for (final target in macosTargets)
@@ -449,7 +443,7 @@ void main() {
       final runtimeProofTracker = ExternalRuntimeProofMarkerTracker();
       final consumer = createCandidateRuntimeConsumer(
         workspaceRoot: Directory.current.path,
-        fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+        fixtureUrl: Uri.parse('https://httpbin.org'),
         deviceId: 'macos-id',
         runCommand: (command) async {
           if (command.arguments case <String>[
@@ -486,10 +480,9 @@ void main() {
       );
 
       expect(actual, same(returnedRuntimeProofs));
-      expect(receivedPreparedProofs, hasLength(2));
+      expect(receivedPreparedProofs, hasLength(1));
       expect(receivedPreparedProofs!.map((proof) => proof.sha256), <String>[
         arm64Digest,
-        x64Digest,
       ]);
       expect(
         receivedPreparedProofs!.map((proof) => proof.sourceIdentity).toSet(),

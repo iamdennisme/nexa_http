@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -41,9 +41,9 @@ void main() {
     );
   });
 
-  test('Android execution invokes its platform build script once', () async {
+  test('Linux execution invokes its platform build script once', () async {
     final workspace = await Directory.systemTemp.createTemp(
-      'nexa_http_android_build_command_',
+      'nexa_http_linux_build_command_',
     );
     addTearDown(() => workspace.delete(recursive: true));
     final rows = buildIntegrationExecutionRows();
@@ -55,7 +55,7 @@ void main() {
     final catalog = VerificationCatalog(<VerificationCheckDefinition>[check]);
     final plan = VerificationPlanner(catalog).planSuite(
       VerificationSuiteId.verifyIntegration,
-      const VerificationExecutionId('android-linux'),
+      const VerificationExecutionId('linux-x64'),
     );
 
     await const VerificationExecutor().execute(plan);
@@ -63,7 +63,7 @@ void main() {
     expect(commands, hasLength(1));
     expect(commands.single.executable, 'git-bash.exe');
     expect(commands.single.arguments, <String>[
-      p.join(workspace.absolute.path, 'scripts', 'build_native_android.sh'),
+      p.join(workspace.absolute.path, 'scripts', 'build_native_linux.sh'),
       'debug',
       '--output-dir',
       p.join(
@@ -74,11 +74,7 @@ void main() {
         'debug',
       ),
       '--target',
-      'aarch64-linux-android',
-      '--target',
-      'armv7-linux-androideabi',
-      '--target',
-      'x86_64-linux-android',
+      'x86_64-unknown-linux-gnu',
     ]);
   });
 
@@ -97,9 +93,7 @@ void main() {
           command,
           rows,
           contentsByArchitecture: const <String, String>{
-            'arm64': 'android-arm64',
-            'arm': 'android-arm',
-            'x64': 'android-x64',
+            'x64': 'linux-x64',
           },
         );
       });
@@ -108,7 +102,7 @@ void main() {
             VerificationCatalog(<VerificationCheckDefinition>[check]),
           ).planSuite(
             VerificationSuiteId.verifyIntegration,
-            const VerificationExecutionId('android-linux'),
+            const VerificationExecutionId('linux-x64'),
           );
 
       final result = await const VerificationExecutor().execute(plan);
@@ -129,57 +123,31 @@ void main() {
         ),
         <List<Object?>>[
           <Object?>[
-            'android',
-            'arm64',
-            null,
-            'aarch64-linux-android',
-            'package:nexa_http_native_android/src/native/'
-                'nexa_http_native_ffi.dart',
-            p.join(
-              workspace.absolute.path,
-              '.dart_tool',
-              'nexa_http_native',
-              'workspace',
-              'debug',
-              'nexa_http-native-android-arm64-v8a.so',
-            ),
-            'b6894f8a1ae2bd52406a7fe0967edb27fd9dd76df504a3bde61e1deb7cb1a972',
-            'workspace',
-          ],
-          <Object?>[
-            'android',
-            'arm',
-            null,
-            'armv7-linux-androideabi',
-            'package:nexa_http_native_android/src/native/'
-                'nexa_http_native_ffi.dart',
-            p.join(
-              workspace.absolute.path,
-              '.dart_tool',
-              'nexa_http_native',
-              'workspace',
-              'debug',
-              'nexa_http-native-android-armeabi-v7a.so',
-            ),
-            'bf76d1d268df3ae9dafcb3ffee7b9138e8ba4e66847408d4567a08f1e40a814f',
-            'workspace',
-          ],
-          <Object?>[
-            'android',
+            'linux',
             'x64',
             null,
-            'x86_64-linux-android',
-            'package:nexa_http_native_android/src/native/'
-                'nexa_http_native_ffi.dart',
+            'x86_64-unknown-linux-gnu',
+            'package:nexa_http/src/native/nexa_http_native_ffi.dart',
             p.join(
               workspace.absolute.path,
               '.dart_tool',
               'nexa_http_native',
               'workspace',
               'debug',
-              'nexa_http-native-android-x86_64.so',
+              'nexa_http-native-linux-x64.so',
             ),
-            '58d3e3bbc3d3101bb9cdf5134041d6f7365cd086c690d3c60db8cfd811aed67d',
+            await sha256OfFile(
+              File(
+                p.join(
+                  workspace.absolute.path,
+                  '.dart_tool',
+                  'nexa_http_native',
+                  'workspace',
+                  'debug',
+                  'nexa_http-native-linux-x64.so',
+                ),
+              ),
+            ),
             'workspace',
           ],
         ],
@@ -187,48 +155,52 @@ void main() {
     },
   );
 
-  test('Apple ABI verification reuses one grouped platform build', () async {
-    final workspace = await Directory.systemTemp.createTemp(
-      'nexa_http_native_abi_identity_',
-    );
-    addTearDown(() => workspace.delete(recursive: true));
-    final rows = buildIntegrationExecutionRows();
-    final commands = <VerificationCommand>[];
-    List<VerifiedNativeArtifactIdentity>? abiIdentities;
-    final catalog = VerificationCatalog(<VerificationCheckDefinition>[
-      nativeBuildCheck(
-        workspace.path,
-        rows,
-        (command) async {
-          commands.add(command);
-          await _writeRequestedArtifacts(command, rows);
-        },
-        identityDigest: (file, {required platform}) => sha256OfFile(file),
-      ),
-      nativeAbiCheck(rows, (identities) async => abiIdentities = identities),
-    ]);
-    final plan = VerificationPlanner(catalog).planSuite(
-      VerificationSuiteId.verifyIntegration,
-      const VerificationExecutionId('apple-macos'),
-    );
-
-    final result = await const VerificationExecutor().execute(plan);
-
-    expect(commands.map((command) => command.arguments.first), <String>[
-      p.join(workspace.absolute.path, 'scripts', 'build_native_ios.sh'),
-      p.join(workspace.absolute.path, 'scripts', 'build_native_macos.sh'),
-    ]);
-    expect(abiIdentities, hasLength(5));
-    for (var index = 0; index < abiIdentities!.length; index++) {
-      expect(
-        identical(
-          abiIdentities![index].file,
-          result.preparedArtifactIdentities[index].file,
-        ),
-        isTrue,
+  test(
+    'Apple/Android ABI verification reuses one grouped platform build',
+    () async {
+      final workspace = await Directory.systemTemp.createTemp(
+        'nexa_http_native_abi_identity_',
       );
-    }
-  });
+      addTearDown(() => workspace.delete(recursive: true));
+      final rows = buildIntegrationExecutionRows();
+      final commands = <VerificationCommand>[];
+      List<VerifiedNativeArtifactIdentity>? abiIdentities;
+      final catalog = VerificationCatalog(<VerificationCheckDefinition>[
+        nativeBuildCheck(
+          workspace.path,
+          rows,
+          (command) async {
+            commands.add(command);
+            await _writeRequestedArtifacts(command, rows);
+          },
+          identityDigest: (file, {required platform}) => sha256OfFile(file),
+        ),
+        nativeAbiCheck(rows, (identities) async => abiIdentities = identities),
+      ]);
+      final plan = VerificationPlanner(catalog).planSuite(
+        VerificationSuiteId.verifyIntegration,
+        const VerificationExecutionId('apple-android-macos'),
+      );
+
+      final result = await const VerificationExecutor().execute(plan);
+
+      expect(commands.map((command) => command.arguments.first), <String>[
+        p.join(workspace.absolute.path, 'scripts', 'build_native_android.sh'),
+        p.join(workspace.absolute.path, 'scripts', 'build_native_ios.sh'),
+        p.join(workspace.absolute.path, 'scripts', 'build_native_macos.sh'),
+      ]);
+      expect(abiIdentities, hasLength(4));
+      for (var index = 0; index < abiIdentities!.length; index++) {
+        expect(
+          identical(
+            abiIdentities![index].file,
+            result.preparedArtifactIdentities[index].file,
+          ),
+          isTrue,
+        );
+      }
+    },
+  );
 
   test('development path runs after the Windows build producer', () async {
     final workspace = await Directory.systemTemp.createTemp(

@@ -86,9 +86,7 @@ impl<P: PlatformRuntimeState> NexaHttpRuntime<P> {
         let request = match read_request(request_args) {
             Ok(request) => request,
             Err(error) => {
-                let result =
-                    Box::into_raw(Box::new(build_binary_error_result(error.into_http_error())))
-                        as usize;
+                let result = Box::into_raw(Box::new(build_binary_error_result(error))) as usize;
                 self.inner.tokio.spawn(async move {
                     unsafe {
                         callback(request_id, result as *mut NexaHttpBinaryResult);
@@ -110,7 +108,7 @@ impl<P: PlatformRuntimeState> NexaHttpRuntime<P> {
             }
             let result = result
                 .map(build_binary_success_result)
-                .unwrap_or_else(|error| build_binary_error_result(error.into_http_error()));
+                .unwrap_or_else(build_binary_error_result);
 
             unsafe {
                 callback(request_id, Box::into_raw(Box::new(result)));

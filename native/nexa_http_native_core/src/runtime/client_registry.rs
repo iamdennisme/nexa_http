@@ -1,7 +1,6 @@
 use crate::api::error::NativeError;
 use crate::api::request::NativeHttpClientConfig;
 use crate::platform::{PlatformFeatures, PlatformRuntimeState, apply_proxy_strategy};
-use reqwest::header::{HeaderMap, HeaderName, HeaderValue};
 use reqwest::{Client, ClientBuilder};
 use std::collections::HashMap;
 use std::sync::Mutex;
@@ -138,31 +137,12 @@ fn build_client(
         builder = builder.user_agent(user_agent.clone());
     }
 
-    if !config.default_headers.is_empty() {
-        builder =
-            builder.default_headers(build_headers(&config.default_headers, "invalid_config")?);
-    }
     builder = apply_proxy_strategy(builder, platform_features)
         .map_err(|error| NativeError::new("invalid_proxy", error))?;
 
     builder
         .build()
         .map_err(|error| NativeError::new("invalid_config", error.to_string()))
-}
-
-fn build_headers(
-    headers: &HashMap<String, String>,
-    error_code: &'static str,
-) -> Result<HeaderMap, NativeError> {
-    let mut header_map = HeaderMap::new();
-    for (name, value) in headers {
-        let header_name = HeaderName::from_bytes(name.as_bytes())
-            .map_err(|error| NativeError::new(error_code, error.to_string()))?;
-        let header_value = HeaderValue::from_str(value)
-            .map_err(|error| NativeError::new(error_code, error.to_string()))?;
-        header_map.insert(header_name, header_value);
-    }
-    Ok(header_map)
 }
 
 #[cfg(test)]
@@ -219,7 +199,6 @@ mod tests {
         let client_id = registry
             .create(
                 NativeHttpClientConfig {
-                    default_headers: HashMap::new(),
                     timeout_ms: None,
                     user_agent: None,
                 },

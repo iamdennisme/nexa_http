@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 
 Future<void> main(List<String> args) async {
   final config = _Config.parse(args);
@@ -10,8 +10,8 @@ Future<void> main(List<String> args) async {
     exit(64);
   }
 
-  for (final descriptor in nexaHttpNativeReleaseAssetDescriptors) {
-    final file = File('${distDir.path}/${descriptor.fileName}');
+  for (final target in nexaHttpSupportedNativeTargets) {
+    final file = File('${distDir.path}/${target.releaseAssetFileName}');
     if (!file.existsSync()) {
       stderr.writeln('Missing required native asset: ${file.path}');
       exit(66);

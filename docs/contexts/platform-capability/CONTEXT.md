@@ -1,37 +1,20 @@
-# Platform Capability Context
+# Context: `platform-capability`
 
-本上下文定义 native runtime 消费的平台网络能力语言。它描述当前状态和变化，不执行 HTTP Call。
+## Purpose
 
-## Language
+Compile per-platform dynamic libraries (`cdylib`) that re-export the uniform C ABI while injecting each operating system's native proxy configuration source.
 
-**Platform Capability**:
-由目标操作系统提供、会影响 HTTP execution 的平台网络能力。
-_Avoid_: Platform feature flag, carrier feature
+## Owned Modules
 
-**Proxy Settings**:
-当前生效的 HTTP、HTTPS、SOCKS 和 bypass 配置集合。
-_Avoid_: Proxy source, environment proxy
+- `native/nexa_http_native_apple_proxy/` — shared `CFNetwork` system proxy reader (`RefreshMode::Dynamic`).
+- `native/nexa_http_native_android_ffi/` — JVM/system property proxy source (`RefreshMode::ConstructionBoundary`), target `aarch64-linux-android`.
+- `native/nexa_http_native_ios_ffi/` — Apple proxy source (`RefreshMode::Dynamic`), targets `aarch64-apple-ios` and `aarch64-apple-ios-sim`.
+- `native/nexa_http_native_macos_ffi/` — Apple proxy source (`RefreshMode::Dynamic`), target `aarch64-apple-darwin`.
+- `native/nexa_http_native_windows_ffi/` — WinHTTP IE proxy source (`RefreshMode::Dynamic`), target `x86_64-pc-windows-msvc`.
+- `native/nexa_http_native_linux_ffi/` — environment proxy source (`HTTPS_PROXY`/`HTTP_PROXY`/`ALL_PROXY`/`SOCKS_PROXY`/`NO_PROXY`, `RefreshMode::ConstructionBoundary`), target `x86_64-unknown-linux-gnu`.
 
-**Proxy Source**:
-读取目标操作系统原始 proxy configuration 的平台所有者。
-_Avoid_: Proxy parser, Rust Transport Core
+## Invariants
 
-**Proxy Snapshot**:
-某一时刻完整、不可变的 Proxy Settings 视图。
-_Avoid_: Live proxy, proxy cache
-
-**Proxy Generation**:
-标识 Proxy Snapshot 是否发生语义变化的单调版本。
-_Avoid_: Timestamp, refresh count
-
-**Refresh Policy**:
-决定何时重新读取 Platform Capability 的平台策略。
-_Avoid_: Polling implementation, timer
-
-**Platform Runtime State**:
-Native Transport 可消费的当前平台能力视图，由 Proxy Snapshot、Proxy Generation 和 Refresh Policy 共同定义。
-_Avoid_: HTTP client state, artifact state
-
-**Bypass Rule**:
-声明哪些目标地址不应使用 Proxy Settings 的匹配规则。
-_Avoid_: No-proxy string, exception list
+- Each platform crate re-exports the exact 7 public C ABI symbols and zero extra `nexa_http_*` symbols.
+- All five crates pass the shared `proxy_normalization_cases.rs` contract suite.
+- OS-specific proxy details never leak across the C ABI boundary.

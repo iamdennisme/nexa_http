@@ -8,6 +8,7 @@ void main() {
     'build_native_ios.sh',
     'build_native_macos.sh',
     'build_native_windows.sh',
+    'build_native_linux.sh',
   ]) {
     test('$script requires an explicit output directory', () async {
       final result = await Process.run('bash', <String>[
@@ -59,5 +60,6 @@ String _knownTarget(String script) => switch (script) {
   'build_native_ios.sh' => 'aarch64-apple-ios',
   'build_native_macos.sh' => 'aarch64-apple-darwin',
   'build_native_windows.sh' => 'x86_64-pc-windows-msvc',
+  'build_native_linux.sh' => 'x86_64-unknown-linux-gnu',
   _ => throw StateError('Unknown script $script'),
 };

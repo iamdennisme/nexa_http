@@ -2,7 +2,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 import 'package:path/path.dart' as p;
 
 typedef CandidateFileReader = Stream<List<int>> Function(File file);
@@ -100,9 +100,9 @@ Future<Map<String, String>> verifyCandidateManifestAndChecksums(
       manifest['assets'] is! List) {
     throw StateError('Invalid candidate manifest structure');
   }
-  final descriptorsByFileName = <String, NexaHttpNativeReleaseAssetDescriptor>{
-    for (final descriptor in nexaHttpNativeReleaseAssetDescriptors)
-      descriptor.fileName: descriptor,
+  final targetsByFileName = <String, NexaHttpNativeTarget>{
+    for (final target in nexaHttpSupportedNativeTargets)
+      target.releaseAssetFileName: target,
   };
   final manifestDigests = <String, String>{};
   for (final rawAsset in manifest['assets']! as List<Object?>) {
@@ -114,11 +114,11 @@ Future<Map<String, String>> verifyCandidateManifestAndChecksums(
     if (fileName is! String || digest is! String) {
       throw StateError('Candidate manifest asset is missing file_name/sha256');
     }
-    final descriptor = descriptorsByFileName[fileName];
-    if (descriptor == null ||
-        rawAsset['target_os'] != descriptor.targetOS ||
-        rawAsset['target_architecture'] != descriptor.targetArchitecture ||
-        rawAsset['target_sdk'] != descriptor.targetSdk ||
+    final target = targetsByFileName[fileName];
+    if (target == null ||
+        rawAsset['target_os'] != target.targetOS ||
+        rawAsset['target_architecture'] != target.targetArchitecture ||
+        rawAsset['target_sdk'] != target.targetSdk ||
         rawAsset['source_url'] is! String ||
         (rawAsset['source_url']! as String).trim().isEmpty) {
       throw StateError('Candidate manifest target metadata mismatch: $fileName');

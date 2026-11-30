@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 
 final class VerificationCheckId {
   const VerificationCheckId(this.value);

@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 import 'package:path/path.dart' as p;
 
 import '../native_artifact_uniqueness.dart';
@@ -218,21 +218,6 @@ ExternalRuntimeSmokeRunner createFlutterRuntimeSmokeRunner(
           VerificationCommand(
             executable: 'adb',
             arguments: <String>['-s', deviceId, 'logcat', '-c'],
-            workingDirectory: fixtureDirectory.path,
-            environment: commandEnvironment,
-          ),
-        );
-        final reversePort = 'tcp:${fixtureUrl.port}';
-        await runCommand(
-          VerificationCommand(
-            executable: 'adb',
-            arguments: <String>[
-              '-s',
-              deviceId,
-              'reverse',
-              reversePort,
-              reversePort,
-            ],
             workingDirectory: fixtureDirectory.path,
             environment: commandEnvironment,
           ),
@@ -647,11 +632,11 @@ Future<Directory> _finalDistributionDirectory(
       );
     }
     final runtimeAbiDirectory = Directory(
-      p.join(extracted.path, 'lib', 'x86_64'),
+      p.join(extracted.path, 'lib', 'arm64-v8a'),
     );
     if (!runtimeAbiDirectory.existsSync()) {
       throw StateError(
-        'Android x86_64 runtime payload does not exist: '
+        'Android arm64-v8a runtime payload does not exist: '
         '${runtimeAbiDirectory.path}',
       );
     }
@@ -664,6 +649,9 @@ Future<Directory> _finalDistributionDirectory(
     ),
     'windows' => Directory(
       p.join(fixture.path, 'build', 'windows', 'x64', 'runner', 'Debug'),
+    ),
+    'linux' => Directory(
+      p.join(fixture.path, 'build', 'linux', 'x64', 'debug', 'bundle', 'lib'),
     ),
     _ => throw StateError('No final distribution for $targetOS'),
   };
@@ -729,18 +717,33 @@ List<ExternalConsumerPlatform> externalConsumerPlatformsForExecution(
   VerificationExecutionId executionId,
 ) {
   return switch (executionId.value) {
-    'android-linux' || 'candidate-android' => const <ExternalConsumerPlatform>[
+    'linux-x64' || 'candidate-linux' => const <ExternalConsumerPlatform>[
+      ExternalConsumerPlatform(
+        targetOS: 'linux',
+        buildArguments: <String>['build', 'linux', '--debug'],
+      ),
+    ],
+    'candidate-android' => const <ExternalConsumerPlatform>[
       ExternalConsumerPlatform(
         targetOS: 'android',
         buildArguments: <String>[
           'build',
           'apk',
           '--release',
-          '--target-platform=android-x64',
+          '--target-platform=android-arm64',
         ],
       ),
     ],
-    'apple-macos' => const <ExternalConsumerPlatform>[
+    'apple-android-macos' => const <ExternalConsumerPlatform>[
+      ExternalConsumerPlatform(
+        targetOS: 'android',
+        buildArguments: <String>[
+          'build',
+          'apk',
+          '--release',
+          '--target-platform=android-arm64',
+        ],
+      ),
       ExternalConsumerPlatform(
         targetOS: 'ios',
         buildArguments: <String>[
@@ -756,7 +759,7 @@ List<ExternalConsumerPlatform> externalConsumerPlatformsForExecution(
         buildArguments: <String>['build', 'macos', '--debug'],
       ),
     ],
-    'windows-x64' => const <ExternalConsumerPlatform>[
+    'windows-x64' || 'candidate-windows' => const <ExternalConsumerPlatform>[
       ExternalConsumerPlatform(
         targetOS: 'windows',
         buildArguments: <String>['build', 'windows', '--debug'],
@@ -780,12 +783,6 @@ List<ExternalConsumerPlatform> externalConsumerPlatformsForExecution(
         buildArguments: <String>['build', 'macos', '--debug'],
       ),
     ],
-    'candidate-windows' => const <ExternalConsumerPlatform>[
-      ExternalConsumerPlatform(
-        targetOS: 'windows',
-        buildArguments: <String>['build', 'windows', '--debug'],
-      ),
-    ],
     _ => throw StateError(
       'No external consumer platform projection for execution $executionId',
     ),
@@ -807,13 +804,16 @@ String buildPathConsumerPubspec(
   String? candidateDirectory,
   String? candidateRef,
 }) {
-  final carrier = switch (targetOS) {
-    'android' => 'nexa_http_native_android',
-    'ios' => 'nexa_http_native_ios',
-    'macos' => 'nexa_http_native_macos',
-    'windows' => 'nexa_http_native_windows',
-    _ => throw StateError('No carrier package for target OS $targetOS'),
+  const supportedPlatforms = <String>{
+    'android',
+    'ios',
+    'macos',
+    'windows',
+    'linux',
   };
+  if (!supportedPlatforms.contains(targetOS)) {
+    throw StateError('Unsupported target OS $targetOS');
+  }
   final resolvedCandidateDirectory = candidateDirectory?.trim() ?? '';
   final resolvedCandidateRef = candidateRef?.trim() ?? '';
   if (resolvedCandidateDirectory.isEmpty != resolvedCandidateRef.isEmpty) {
@@ -825,7 +825,7 @@ String buildPathConsumerPubspec(
 
 hooks:
   user_defines:
-    $carrier:
+    nexa_http:
       $nexaHttpNativeCandidateDirectoryDefine: ${jsonEncode(_candidateDirectoryUserDefine(resolvedCandidateDirectory))}
       $nexaHttpNativeCandidateRefDefine: ${jsonEncode(resolvedCandidateRef)}
 ''';
@@ -840,9 +840,7 @@ dependencies:
   flutter:
     sdk: flutter
   nexa_http:
-    path: ${p.join(sourceRoot, 'packages', 'nexa_http')}
-  $carrier:
-    path: ${p.join(sourceRoot, 'packages', carrier)}
+    path: $sourceRoot
 $hookDefines
 ''';
 }
@@ -897,6 +895,7 @@ Future<void> configureExternalConsumerFixture(
       await enableMacosNetworkClientEntitlement(fixtureDirectory);
     case 'ios':
     case 'windows':
+    case 'linux':
       return;
     default:
       throw StateError('Unsupported external consumer platform: $targetOS');
@@ -949,41 +948,161 @@ Future<void> enableAndroidReleaseInternetPermission(
 
 String buildExternalConsumerRuntimeMain() {
   return '''
+import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/widgets.dart';
 import 'package:nexa_http/nexa_http.dart';
+
+Future<NexaHttpResponse> _sendWithTransientRetry(
+  NexaHttpClient client, {
+  required String method,
+  required Uri uri,
+  Map<String, List<String>> headers = const <String, List<String>>{},
+  Uint8List? bodyBytes,
+  Duration? timeout,
+}) async {
+  for (var attempt = 0; attempt < 3; attempt += 1) {
+    final response = await client.send(
+      method: method,
+      uri: uri,
+      headers: headers,
+      bodyBytes: bodyBytes,
+      timeout: timeout,
+    );
+    final isTransientGateway =
+        response.statusCode == 502 ||
+        response.statusCode == 503 ||
+        response.statusCode == 504;
+    if (!isTransientGateway || attempt == 2) {
+      return response;
+    }
+    response.body.close();
+    await Future<void>.delayed(Duration(milliseconds: 500 * (attempt + 1)));
+  }
+  throw StateError('Unreachable');
+}
 
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
   print('NEXA_HTTP_RUNTIME_PHASE binding_ready');
   runApp(const SizedBox.shrink());
   print('NEXA_HTTP_RUNTIME_PHASE app_mounted');
-  const fixtureUrl = String.fromEnvironment('NEXA_HTTP_FIXTURE_URL');
-  if (fixtureUrl.isEmpty) {
-    throw StateError('NEXA_HTTP_FIXTURE_URL is required');
-  }
+  const rawBaseUrl = String.fromEnvironment(
+    'NEXA_HTTP_FIXTURE_URL',
+    defaultValue: 'https://httpbin.org',
+  );
+  final baseUri = Uri.parse(rawBaseUrl);
 
   var exitCode = 0;
   NexaHttpClient? client;
   try {
-    client = NexaHttpClientBuilder()
-        .callTimeout(const Duration(seconds: 10))
-        .userAgent('nexa-http-clean-host/2.0')
-        .build();
+    client = NexaHttpClient(
+      timeout: const Duration(seconds: 20),
+      userAgent: 'nexa-http-clean-host/3.0',
+    );
     print('NEXA_HTTP_RUNTIME_PHASE client_built');
-    final request = RequestBuilder().url(Uri.parse(fixtureUrl)).get().build();
     print('NEXA_HTTP_RUNTIME_PHASE request_started');
-    final response = await client.newCall(request).execute();
+
+    // 1. GET /get + headers
+    final getResp = await _sendWithTransientRetry(
+      client,
+      method: 'GET',
+      uri: baseUri.replace(path: '/get', queryParameters: const {'clean': '1'}),
+      headers: const {'x-clean-host': ['yes']},
+    );
+    if (getResp.statusCode != 200) {
+      throw StateError('Unexpected GET status: \${getResp.statusCode}');
+    }
+    final getBody = await getResp.body.string();
+    if (!getBody.contains('x-clean-host') && !getBody.contains('X-Clean-Host')) {
+      throw StateError('GET response did not echo custom header');
+    }
+
+    // 2. POST /post
+    final postResp = await _sendWithTransientRetry(
+      client,
+      method: 'POST',
+      uri: baseUri.replace(path: '/post'),
+      headers: const {'content-type': ['application/json']},
+      bodyBytes: Uint8List.fromList(utf8.encode('{"clean_host":true}')),
+    );
+    if (postResp.statusCode != 200) {
+      throw StateError('Unexpected POST status: \${postResp.statusCode}');
+    }
+    final postBody = await postResp.body.string();
+    if (!postBody.contains('clean_host')) {
+      throw StateError('POST response did not echo request body');
+    }
+
+    // 3. Non-2xx status as normal response
+    final statusResp = await _sendWithTransientRetry(
+      client,
+      method: 'GET',
+      uri: baseUri.replace(path: '/status/404'),
+    );
+    if (statusResp.statusCode != 404) {
+      throw StateError('Expected 404, got \${statusResp.statusCode}');
+    }
+    statusResp.body.close();
+
+    // 4. Binary bytes
+    final bytesResp = await _sendWithTransientRetry(
+      client,
+      method: 'GET',
+      uri: baseUri.replace(path: '/bytes/2048'),
+    );
+    if (bytesResp.statusCode != 200) {
+      throw StateError('Unexpected bytes status: \${bytesResp.statusCode}');
+    }
+    final bytes = await bytesResp.body.bytes();
+    if (bytes.length != 2048) {
+      throw StateError('Expected 2048 bytes, got \${bytes.length}');
+    }
+
+    // 5. Timeout failure classification
+    var sawTimeout = false;
+    try {
+      await client.send(
+        method: 'GET',
+        uri: baseUri.replace(path: '/delay/3'),
+        timeout: const Duration(milliseconds: 400),
+      );
+    } on NexaHttpException catch (error) {
+      if (error.kind != NexaHttpFailureKind.timeout) {
+        throw StateError('Expected timeout failure, got \${error.kind}');
+      }
+      sawTimeout = true;
+    }
+    if (!sawTimeout) {
+      throw StateError('Expected timeout request to throw');
+    }
+
+    // 6. Cancellation handoff
+    final cancel = Completer<void>();
+    var sawCancel = false;
+    final inflight = client.send(
+      method: 'GET',
+      uri: baseUri.replace(path: '/delay/5'),
+      cancelFuture: cancel.future,
+    );
+    await Future<void>.delayed(const Duration(milliseconds: 100));
+    cancel.complete();
+    try {
+      await inflight;
+    } on NexaHttpException catch (error) {
+      if (error.kind != NexaHttpFailureKind.canceled) {
+        throw StateError('Expected canceled failure, got \${error.kind}');
+      }
+      sawCancel = true;
+    }
+    if (!sawCancel) {
+      throw StateError('Expected canceled request to throw');
+    }
+
     print('NEXA_HTTP_RUNTIME_PHASE response_received');
-    if (response.statusCode != 200 || response.body == null) {
-      throw StateError('Unexpected fixture response: \${response.statusCode}');
-    }
-    final body = await response.body!.string();
-    if (body.isEmpty) {
-      throw StateError('Fixture response body is empty');
-    }
   } catch (error, stackTrace) {
     final failure = <String, Object?>{
       'type': error.runtimeType.toString(),
@@ -994,9 +1113,7 @@ Future<void> main() async {
         if (error.diagnostics != null) 'diagnostics': error.diagnostics,
       },
     };
-    print(
-      'NEXA_HTTP_RUNTIME_FAILURE \${jsonEncode(failure)}',
-    );
+    print('NEXA_HTTP_RUNTIME_FAILURE \${jsonEncode(failure)}');
     stderr.writeln('NEXA_HTTP_RUNTIME_SMOKE_FAILED: \${error}');
     stderr.writeln(stackTrace);
     exitCode = 1;

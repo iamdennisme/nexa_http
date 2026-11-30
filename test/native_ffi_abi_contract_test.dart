@@ -5,7 +5,7 @@ import 'package:test/test.dart';
 import '../scripts/native_abi_contract.dart';
 
 void main() {
-  test('public native ABI symbols stay aligned across source contracts', () {
+  test('public native ABI symbols stay aligned across C header and single Dart FFI bindings', () {
     final header = File(
       'native/nexa_http_native_core/include/nexa_http_native.h',
     ).readAsStringSync();
@@ -15,31 +15,32 @@ void main() {
       nexaHttpPublicNativeAbiSymbols.toSet(),
       reason: 'The canonical C header must declare the public ABI.',
     );
-    for (final path in <String>[
-      'packages/nexa_http_native_android/lib/src/native/nexa_http_native_ffi.dart',
-      'packages/nexa_http_native_ios/lib/src/native/nexa_http_native_ffi.dart',
-      'packages/nexa_http_native_macos/lib/src/native/nexa_http_native_ffi.dart',
-      'packages/nexa_http_native_windows/lib/src/native/nexa_http_native_ffi.dart',
-    ]) {
-      final generated = File(path).readAsStringSync();
-      for (final symbol in nexaHttpPublicNativeAbiSymbols) {
-        expect(
-          generated,
-          contains('$symbol('),
-          reason: '$path missing $symbol',
-        );
-      }
-      expect(generated, contains('@ffi.DefaultAsset('), reason: path);
-      expect(generated, isNot(contains('DynamicLibrary')), reason: path);
+
+    const generatedPath = 'lib/src/native/nexa_http_native_ffi.dart';
+    final generated = File(generatedPath).readAsStringSync();
+    for (final symbol in nexaHttpPublicNativeAbiSymbols) {
+      expect(
+        generated,
+        contains('$symbol('),
+        reason: '$generatedPath missing $symbol',
+      );
     }
+    expect(
+      generated,
+      contains(
+        "@ffi.DefaultAsset('package:nexa_http/src/native/nexa_http_native_ffi.dart')",
+      ),
+    );
+    expect(generated, isNot(contains('DynamicLibrary')));
   });
 
-  test('platform crates use one shared native export definition', () {
+  test('all 5 platform Rust crates use one shared native export macro', () {
     for (final path in <String>[
-      'packages/nexa_http_native_android/native/nexa_http_native_android_ffi/src/lib.rs',
-      'packages/nexa_http_native_ios/native/nexa_http_native_ios_ffi/src/lib.rs',
-      'packages/nexa_http_native_macos/native/nexa_http_native_macos_ffi/src/lib.rs',
-      'packages/nexa_http_native_windows/native/nexa_http_native_windows_ffi/src/lib.rs',
+      'native/nexa_http_native_android_ffi/src/lib.rs',
+      'native/nexa_http_native_ios_ffi/src/lib.rs',
+      'native/nexa_http_native_macos_ffi/src/lib.rs',
+      'native/nexa_http_native_windows_ffi/src/lib.rs',
+      'native/nexa_http_native_linux_ffi/src/lib.rs',
     ]) {
       final source = File(path).readAsStringSync();
       expect(
@@ -59,7 +60,7 @@ void main() {
 0000000000010100 T _nexa_http_client_execute_async
           8    7 00011000 nexa_http_binary_result_free
 0000000000010200 T _nexa_http_test_binary_result_free
-Dump of file C:\temp\nexa_http_external_consumer_36eed48c\payload.dll
+Dump of file C:\\temp\\nexa_http_external_consumer_36eed48c\\payload.dll
 ''';
 
     expect(nexaHttpSymbolsFromToolOutput(toolOutput), <String>{

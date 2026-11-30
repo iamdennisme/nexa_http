@@ -1,83 +1,86 @@
-# Architecture index
+# Architecture
 
-本页是 `nexa_http` 当前架构的导航与治理入口，不是新的决策来源。项目只有 Flutter SDK 层和原生 native 层；Platform Carrier、build hook、Native Asset、Release Candidate 和 clean-host verification 是两层内部或两层之间的机制。
+`nexa_http` (`v3.0.0`) is a framework-agnostic Rust HTTP transport (`reqwest` + Tokio + uniform C ABI) delivered as a single Pure Dart Native Assets root package, with an optional thin Dio adapter in `packages/nexa_http_dio`.
 
-## Domain contexts
+## Three-Layer Design
 
-领域词汇由 [`CONTEXT-MAP.md`](../CONTEXT-MAP.md) 和四个 bounded context glossary 维护：
+```mermaid
+flowchart TB
+  subgraph Layer3["Layer 3 — Optional Framework Adapter"]
+    DioAdapter["packages/nexa_http_dio\nNexaDioHttpClientAdapter implements HttpClientAdapter"]
+  end
 
-| Context | Owns | Glossary |
-| --- | --- | --- |
-| HTTP API | Host App 使用的 client、request、call、response 和 HTTP Failure 语言 | [HTTP API](./contexts/http-api/CONTEXT.md) |
-| Native Transport | Dart/native execution、cancellation、callback 和 memory ownership 语言 | [Native Transport](./contexts/native-transport/CONTEXT.md) |
-| Platform Capability | Proxy Source、snapshot、generation 和 refresh policy 语言 | [Platform Capability](./contexts/platform-capability/CONTEXT.md) |
-| Artifact Integration | Target Tuple、Platform Carrier、Native Asset、Release Gate 和 Verification Catalog 语言 | [Artifact Integration](./contexts/artifact-integration/CONTEXT.md) |
+  subgraph Layer2["Layer 2 — Root Pure Dart Native Assets Package (nexa_http)"]
+    PublicApi["lib/nexa_http.dart\nNexaHttpClient · NexaHttpResponse · ResponseBody · NexaHttpException"]
+    Transport["lib/src/transport/\nNativeTransport · NativeBindings · NativeErrorDecoder · ResponseBodyOwner"]
+    BuildHook["hook/build.dart + lib/src/native/\nSingle ffigen binding · 5-platform / 6-target matrix · SHA-256 verification"]
+  end
 
-Glossary 只定义统一语言，不拥有架构选择或实现规则。
+  subgraph Layer1["Layer 1 — Framework-Agnostic Rust Transport (native/)"]
+    Core["native/nexa_http_native_core\nUniform 7-symbol C ABI · Tokio runtime · reqwest · Proxy normalization"]
+    AppleProxy["native/nexa_http_native_apple_proxy\nCFNetwork system proxy"]
+    AndroidFFI["nexa_http_native_android_ffi\n(arm64)"]
+    IosFFI["nexa_http_native_ios_ffi\n(arm64 device + sim)"]
+    MacosFFI["nexa_http_native_macos_ffi\n(arm64)"]
+    WindowsFFI["nexa_http_native_windows_ffi\n(x64)"]
+    LinuxFFI["nexa_http_native_linux_ffi\n(x64)"]
+  end
 
-## Accepted decisions
+  DioAdapter --> PublicApi
+  PublicApi --> Transport
+  Transport --> BuildHook
+  BuildHook --> AndroidFFI & IosFFI & MacosFFI & WindowsFFI & LinuxFFI
+  AndroidFFI & WindowsFFI & LinuxFFI --> Core
+  IosFFI & MacosFFI --> AppleProxy --> Core
+```
 
-| ADR | Status | Owned decision |
-| --- | --- | --- |
-| [ADR-0001](./adr/0001-public-dart-sdk-root-api.md) | Accepted | `package:nexa_http/nexa_http.dart` 是唯一宿主 runtime API |
-| [ADR-0002](./adr/0002-explicit-platform-carrier-dependencies.md) | Accepted | 宿主显式声明目标平台 carrier dependency |
-| [ADR-0003](./adr/0003-unified-async-ffi-transport.md) | Accepted | 四平台共用一条 async FFI request/callback pipeline |
-| [ADR-0004](./adr/0004-platform-owned-proxy-runtime-state.md) | Accepted | 平台 FFI crate 拥有 OS Proxy Source，core 消费抽象 state |
-| [ADR-0005](./adr/0005-native-assets-authoritative-artifact-path.md) | Accepted | Native Assets/CodeAsset 是唯一 packaging/loading authority |
-| [ADR-0006](./adr/0006-response-body-single-consumption-ownership.md) | Accepted | Response Body 单次消费并确定性释放 native ownership |
-| [ADR-0007](./adr/0007-request-body-transferred-ownership.md) | Accepted | `RequestBody.takeBytes` 显式转移 buffer ownership |
-| [ADR-0008](./adr/0008-typed-public-http-failure-taxonomy.md) | Accepted | Public HTTP Failure 使用七值 typed taxonomy |
-| [ADR-0009](./adr/0009-gated-immutable-release-transaction.md) | Accepted | 先验证 immutable candidate，再创建 public tag/Release |
-| [ADR-0010](./adr/0010-verification-catalog-owns-gate-composition.md) | Accepted | Verification Catalog 独占 gate composition 与 matrix projection |
+### Layer 1: Rust Native Transport (`native/`)
 
-Accepted ADR 只能由后续 ADR 明确取代。编辑当前实现规则或操作文档不能静默改变 ADR 决策。
+- **`native/nexa_http_native_core`**: Owns Tokio runtime lifecycle, `reqwest::Client` pool, TLS, redirects, timeouts, inflight cancellation, response-body handles, structured JSON errors, and shared proxy normalization. Contains zero Dart, Flutter, or Dio semantics so future runtimes (such as React Native) can bind directly to the same C ABI.
+- **`native/nexa_http_native_apple_proxy`**: Shared `CFNetwork` proxy reader used by iOS and macOS (`RefreshMode::Dynamic`).
+- **Five thin platform FFI crates (`android`, `ios`, `macos`, `windows`, `linux`)**: Each supplies its OS `ProxySource` and expands `nexa_http_native_core::export_uniform_ffi!` to export the exact 7-symbol C ABI declared in `native/nexa_http_native_core/include/nexa_http_native.h`.
 
-## Implementation ownership
+### Layer 2: Root Pure Dart Native Assets Package (`nexa_http`)
 
-Trellis package spec 把 ADR 转换成当前可执行约束。开始修改前通过 `get_context.py --mode packages` 选择真实 owner，再读取对应 index。
+- **Minimal API (`lib/nexa_http.dart`)**:
+  - `NexaHttpClient({Duration? timeout, String? userAgent})`
+    - `send({required String method, required Uri uri, Map<String, List<String>> headers = const {}, Uint8List? bodyBytes, Duration? timeout, Future<void>? cancelFuture})`
+    - `close()`
+  - `NexaHttpResponse` (`statusCode`, `headers`, `finalUrl`, `body`)
+  - `ResponseBody` (`bytes()`, `string()`, `close()` — strict single consumption + deterministic release)
+  - `NexaHttpException` & `NexaHttpFailureKind` (`invalidRequest`, `timeout`, `canceled`, `tls`, `network`, `clientClosed`, `unknown`)
+- **Zero forced dependencies**: Pure Dart package (no `flutter`, no `dio`, no `freezed`/`build_runner`).
+- **Single Native Assets Hook (`hook/build.dart`)**: Materializes only the active target binary for the current build via one of three verified modes:
+  1. Workspace local Cargo build (when developing inside this repo).
+  2. Staged candidate directory (`hooks.user_defines.nexa_http.candidate_directory` + `candidate_ref`) with SHA-256 verification.
+  3. Pinned GitHub Release download verified against `nexa_http_native_assets_manifest.json` and `SHA256SUMS`.
 
-| Owner | Spec | Boundary |
-| --- | --- | --- |
-| Root workspace | [tooling](../.trellis/spec/nexa_http_workspace/tooling/index.md) | Verification Catalog、release transaction、root contracts 与文档治理 |
-| Public Dart SDK | [dart](../.trellis/spec/nexa_http/dart/index.md) | HTTP API 与统一 Native Transport |
-| Internal native helper | [dart](../.trellis/spec/nexa_http_native_internal/dart/index.md) | target matrix、artifact lifecycle 与 bindings registry |
-| Android carrier | [flutter](../.trellis/spec/nexa_http_native_android/flutter/index.md) | Android hook adapter、plugin registration 与 bindings factory |
-| iOS carrier | [flutter](../.trellis/spec/nexa_http_native_ios/flutter/index.md) | iOS hook adapter、plugin registration 与 bindings factory |
-| macOS carrier | [flutter](../.trellis/spec/nexa_http_native_macos/flutter/index.md) | macOS hook adapter、plugin registration 与 bindings factory |
-| Windows carrier | [flutter](../.trellis/spec/nexa_http_native_windows/flutter/index.md) | Windows hook adapter、plugin registration 与 bindings factory |
-| Rust transport core | [rust](../.trellis/spec/nexa_http_native_core/rust/index.md) | shared runtime、C ABI、ownership、error 与 proxy abstraction |
-| Apple proxy parser | [rust](../.trellis/spec/nexa_http_native_apple_proxy/rust/index.md) | iOS/macOS 共用的纯 proxy parser |
-| Android FFI adapter | [rust](../.trellis/spec/nexa_http_native_android_ffi/rust/index.md) | Android Proxy Source 与 shared ABI wiring |
-| iOS FFI adapter | [rust](../.trellis/spec/nexa_http_native_ios_ffi/rust/index.md) | iOS SystemConfiguration adapter 与 shared ABI wiring |
-| macOS FFI adapter | [rust](../.trellis/spec/nexa_http_native_macos_ffi/rust/index.md) | macOS SystemConfiguration adapter 与 shared ABI wiring |
-| Windows FFI adapter | [rust](../.trellis/spec/nexa_http_native_windows_ffi/rust/index.md) | Windows registry adapter 与 shared ABI wiring |
+### Layer 3: Optional Dio Adapter (`packages/nexa_http_dio`)
 
-## Authority and supersession
+- Provides `NexaDioHttpClientAdapter implements HttpClientAdapter`.
+- Buffers Dio's `Stream<Uint8List>?` request stream into `Uint8List?`, forwards `cancelFuture`, delegates execution to `NexaHttpClient.send(...)`, maps `NexaHttpException` to `DioException`, and returns Dio's `ResponseBody` with status, headers, and redirect metadata.
 
-发生冲突时按以下权威顺序处理：
+## Supported Platform & Target Matrix
 
-1. Context glossary 拥有术语含义，但不决定架构。
-2. Accepted ADR 拥有长期架构决策；只有后续 ADR 可以取代它。
-3. Shared guide 与 package spec 拥有当前实现约束，必须落实 ADR 且跟随现有代码演进。
-4. Root/package README 与 [verification playbook](./verification-playbook.md) 说明消费和操作方式，必须服从 ADR/spec。
-5. Archived task artifact、review 记录和 commit 提供 provenance，不是当前 authority。
+| Platform | Architecture | SDK | Rust Triple | Release Artifact | Proxy Source |
+| --- | --- | --- | --- | --- | --- |
+| Android | `arm64` | — | `aarch64-linux-android` | `nexa_http-native-android-arm64-v8a.so` | JVM/system properties (`ConstructionBoundary`) |
+| iOS | `arm64` | `iphoneos` | `aarch64-apple-ios` | `nexa_http-native-ios-arm64.dylib` | `CFNetwork` (`Dynamic`) |
+| iOS | `arm64` | `iphonesimulator` | `aarch64-apple-ios-sim` | `nexa_http-native-ios-sim-arm64.dylib` | `CFNetwork` (`Dynamic`) |
+| macOS | `arm64` | — | `aarch64-apple-darwin` | `nexa_http-native-macos-arm64.dylib` | `CFNetwork` (`Dynamic`) |
+| Windows | `x64` | — | `x86_64-pc-windows-msvc` | `nexa_http-native-windows-x64.dll` | WinHTTP (`Dynamic`) |
+| Linux | `x64` | — | `x86_64-unknown-linux-gnu` | `nexa_http-native-linux-x64.so` | Env vars (`ConstructionBoundary`) |
 
-如果 README/playbook 与 spec 不一致，先按 ADR 判断正确 owner，再在同一变更中同步实现 spec 和操作文档。历史 artifact 保留原结论，只修复失效路径或明确标注已不存在的历史引用。
+## Request & Memory Lifecycle
 
-## Review provenance
+1. **Dispatch**: Dart validates method/URI/headers, allocates a single contiguous native byte buffer if `bodyBytes != null`, invokes `nexa_http_client_execute_async`, and frees the staging buffer immediately after Rust clones it into its owned `Vec<u8>`.
+2. **Async Execution**: Rust runs the request on Tokio and invokes the Dart `NativeCallable.listener` callback once with a pointer to `NexaHttpBinaryResult`.
+3. **Cancellation**: Completing `cancelFuture` calls `nexa_http_client_cancel_request(client_handle, request_id)` and completes the Dart future with `NexaHttpFailureKind.canceled`. Rust's Callback Commit Linearization guarantees the request either commits its callback or is canceled, never both.
+4. **Metadata & Body Ownership**: Dart copies `status_code`, `final_url`, `headers_json`, and `error_json` out of `NexaHttpBinaryResult` *before* calling `nexa_http_binary_result_free`. Non-empty payloads transfer ownership of `body_handle` to `NativeResponseBodyOwner`, released deterministically by `bytes()`, `string()`, or `close()` (with a `Finalizer` fallback).
 
-当前索引基于 2026-07-16 的 source/spec/task audit，known-good 产品基线是 `v2.0.1`。
+## Further Reading
 
-| Evidence | Reference |
-| --- | --- |
-| Domain model architecture review | [archived task](../.trellis/tasks/archive/2026-07/07-06-domain-model-architecture-review/design.md) |
-| Architecture spec coverage review | [archived task](../.trellis/tasks/archive/2026-07/07-07-architecture-spec-coverage/design.md) |
-| Verification Catalog cutover | [archived task](../.trellis/tasks/archive/2026-07/07-10-verification-catalog-ci-suites/design.md) |
-| Four-platform Native Assets cutover | [archived task](../.trellis/tasks/archive/2026-07/07-10-native-assets-four-platform-cutover/design.md) |
-| Public v2 API cutover | [archived task](../.trellis/tasks/archive/2026-07/07-10-v2-public-http-api-cutover/design.md) |
-| Immutable release transaction | [archived task](../.trellis/tasks/archive/2026-07/07-10-immutable-release-candidate-transaction/design.md) |
-| Current governance audit | [source audit](../.trellis/tasks/archive/2026-07/07-10-trellis-architecture-spec-governance/research/architecture-governance-audit.md) |
-
-Key history is `95dad7a` (bounded-context language), `55dee2d` (four-platform integration proof), `90d55ec` (immutable release transaction), `dc5cd28` (pub-cache exact release ref), and tag commit `2bdfcce` (`v2.0.1`). The annotated `v2.0.1` tag records candidate `gha:29384993870:8331179239` with digest `7fcbe86664266b0b704a4c530367344a476f563700325f13f417e6fa77e44516`.
-
-Use the [verification playbook](./verification-playbook.md) for executable commands. A later release becomes the known-good baseline only after its immutable candidate passes the four-platform Release Gate and its docs/spec metadata are synchronized.
+- [CONTEXT-MAP.md](../CONTEXT-MAP.md) — bounded contexts and invariants.
+- [CODING_STANDARDS.md](../CODING_STANDARDS.md) — Rust, Dart, FFI, and testing standards.
+- [docs/verification-playbook.md](verification-playbook.md) — Verification Catalog, CI matrices, and release transaction workflow.
+- [docs/adr/](adr/) — Architecture Decision Records (`0001`–`0008`).

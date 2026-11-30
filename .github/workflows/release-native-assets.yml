@@ -84,7 +84,7 @@ jobs:
           fetch-depth: 0
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.41.5
+          flutter-version: 3.50.1
       - run: dart pub get
       - id: transaction
         shell: bash
@@ -126,16 +126,15 @@ jobs:
           ref: ${{ needs.transaction-input.outputs.commit_sha }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.41.5
+          flutter-version: 3.50.1
       - uses: dtolnay/rust-toolchain@stable
       - run: dart pub get
-      - if: matrix.execution_id == 'android-linux'
+      - if: matrix.execution_id == 'apple-android-macos'
         uses: android-actions/setup-android@v3
-      - if: matrix.execution_id == 'android-linux'
-        run: sdkmanager "ndk;29.0.14206865"
-      - if: matrix.execution_id == 'android-linux'
+      - if: matrix.execution_id == 'apple-android-macos'
         shell: bash
         run: |
+          sdkmanager "ndk;29.0.14206865"
           echo "ANDROID_NDK_ROOT=${ANDROID_SDK_ROOT}/ndk/29.0.14206865" >> "$GITHUB_ENV"
           echo "ANDROID_NDK_HOME=${ANDROID_SDK_ROOT}/ndk/29.0.14206865" >> "$GITHUB_ENV"
       - run: >-
@@ -164,7 +163,7 @@ jobs:
           ref: ${{ needs.transaction-input.outputs.commit_sha }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.41.5
+          flutter-version: 3.50.1
       - run: dart pub get
       - uses: actions/download-artifact@v4
         with:
@@ -188,29 +187,6 @@ jobs:
           retention-days: 7
           compression-level: 0
 
-  aggregate-candidate:
-    needs:
-      - transaction-input
-      - assemble-candidate
-      - verify-candidate
-    runs-on: ubuntu-latest
-    steps:
-      - uses: actions/checkout@v4
-        with:
-          ref: ${{ needs.transaction-input.outputs.commit_sha }}
-      - uses: subosito/flutter-action@v2
-        with:
-          flutter-version: 3.41.5
-      - run: dart pub get
-      - uses: actions/download-artifact@v4
-        with:
-          pattern: release-candidate-report-*
-          path: reports
-          merge-multiple: true
-      - run: >-
-          dart run scripts/workspace_tools.dart verify-release-candidate
-          --aggregate-reports reports
-
   verify-candidate:
     needs:
       - transaction-input
@@ -228,15 +204,27 @@ jobs:
           ref: ${{ needs.transaction-input.outputs.commit_sha }}
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.41.5
+          flutter-version: 3.50.1
       - run: dart pub get
       - uses: actions/download-artifact@v4
         with:
           artifact-ids: ${{ needs.assemble-candidate.outputs.artifact_id }}
           path: candidate
           merge-multiple: true
-      - name: Start fixture server
-        run: dart run fixture_server/http_fixture_server.dart --port 8080 > fixture-server.log 2>&1 &
+      - if: matrix.execution_id == 'candidate-linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang cmake ninja-build pkg-config libgtk-3-dev liblzma-dev xvfb
+      - if: matrix.execution_id == 'candidate-linux'
+        run: >-
+          xvfb-run -a dart run scripts/workspace_tools.dart verify-release-candidate
+          --execution "${{ matrix.execution_id }}"
+          --candidate-dir candidate
+          --candidate-id "gha:${{ github.run_id }}:${{ needs.assemble-candidate.outputs.artifact_id }}"
+          --candidate-digest "${{ needs.assemble-candidate.outputs.candidate_digest }}"
+          --sdk-ref "${{ needs.transaction-input.outputs.commit_sha }}"
+          --device linux=linux
+          --report-out "reports/${{ matrix.execution_id }}.json"
       - if: matrix.execution_id == 'candidate-ios'
         id: ios-device
         run: |
@@ -251,8 +239,8 @@ jobs:
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 35
-          target: aosp_atd
-          arch: x86_64
+          target: google_apis
+          arch: arm64-v8a
           script: >-
             bash scripts/wait_android_package_service.sh &&
             dart run scripts/workspace_tools.dart verify-release-candidate
@@ -261,7 +249,6 @@ jobs:
             --candidate-id "gha:${{ github.run_id }}:${{ needs.assemble-candidate.outputs.artifact_id }}"
             --candidate-digest "${{ needs.assemble-candidate.outputs.candidate_digest }}"
             --sdk-ref "${{ needs.transaction-input.outputs.commit_sha }}"
-            --fixture-url http://127.0.0.1:8080/healthz
             --device android=emulator-5554
             --report-out "reports/${{ matrix.execution_id }}.json"
       - if: matrix.execution_id == 'candidate-ios'
@@ -272,7 +259,6 @@ jobs:
           --candidate-id "gha:${{ github.run_id }}:${{ needs.assemble-candidate.outputs.artifact_id }}"
           --candidate-digest "${{ needs.assemble-candidate.outputs.candidate_digest }}"
           --sdk-ref "${{ needs.transaction-input.outputs.commit_sha }}"
-          --fixture-url http://127.0.0.1:8080/healthz
           --device "ios=${{ steps.ios-device.outputs.device_id }}"
           --report-out "reports/${{ matrix.execution_id }}.json"
       - if: matrix.execution_id == 'candidate-macos'
@@ -283,7 +269,6 @@ jobs:
           --candidate-id "gha:${{ github.run_id }}:${{ needs.assemble-candidate.outputs.artifact_id }}"
           --candidate-digest "${{ needs.assemble-candidate.outputs.candidate_digest }}"
           --sdk-ref "${{ needs.transaction-input.outputs.commit_sha }}"
-          --fixture-url http://127.0.0.1:8080/healthz
           --device macos=macos
           --report-out "reports/${{ matrix.execution_id }}.json"
       - if: matrix.execution_id == 'candidate-windows'
@@ -294,7 +279,6 @@ jobs:
           --candidate-id "gha:${{ github.run_id }}:${{ needs.assemble-candidate.outputs.artifact_id }}"
           --candidate-digest "${{ needs.assemble-candidate.outputs.candidate_digest }}"
           --sdk-ref "${{ needs.transaction-input.outputs.commit_sha }}"
-          --fixture-url http://127.0.0.1:8080/healthz
           --device windows=windows
           --report-out "reports/${{ matrix.execution_id }}.json"
       - uses: actions/upload-artifact@v4
@@ -304,15 +288,38 @@ jobs:
           if-no-files-found: error
           retention-days: 7
 
+  aggregate-candidate:
+    needs:
+      - transaction-input
+      - assemble-candidate
+      - verify-candidate
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.transaction-input.outputs.commit_sha }}
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: 3.50.1
+      - run: dart pub get
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: release-candidate-report-*
+          path: reports
+          merge-multiple: true
+      - run: >-
+          dart run scripts/workspace_tools.dart verify-release-candidate
+          --aggregate-reports reports
+
   publisher:
     if: ${{ github.event_name == 'workflow_dispatch' && inputs.publish == true && needs.aggregate-candidate.result == 'success' }}
     needs:
       - transaction-input
       - assemble-candidate
       - aggregate-candidate
-    runs-on: ubuntu-latest
     permissions:
       contents: write
+    runs-on: ubuntu-latest
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -322,7 +329,7 @@ jobs:
           fetch-depth: 0
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: 3.41.5
+          flutter-version: 3.50.1
       - run: dart pub get
       - uses: actions/download-artifact@v4
         with:

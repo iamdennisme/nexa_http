@@ -9,17 +9,17 @@ import '../../scripts/verification/model.dart';
 import '../../scripts/verification/released_consumer_adapter.dart';
 
 void main() {
-  test('released consumer uses one explicit git ref and public packages', () {
+  test('released consumer uses one explicit git ref and root package', () {
     final pubspec = buildReleasedConsumerPubspec(
       repoUrl: 'https://github.com/example/nexa_http.git',
-      ref: 'v2.0.0',
+      ref: 'v3.0.0',
       targetOS: 'macos',
     );
 
-    expect(pubspec, contains('path: packages/nexa_http'));
-    expect(pubspec, contains('path: packages/nexa_http_native_macos'));
-    expect(RegExp(r'ref: v2\.0\.0').allMatches(pubspec), hasLength(2));
-    expect(pubspec, isNot(contains('nexa_http_native_internal:')));
+    expect(pubspec, contains('  nexa_http:\n'));
+    expect(pubspec, contains('url: https://github.com/example/nexa_http.git'));
+    expect(RegExp(r'ref: v3\.0\.0').allMatches(pubspec), hasLength(1));
+    expect(pubspec, isNot(contains('nexa_http_native_')));
   });
 
   test('released consumer rejects placeholder refs', () {
@@ -40,7 +40,7 @@ void main() {
     final runner = createReleasedConsumerRunner(
       repoUrl: 'https://github.com/example/nexa_http.git',
       ref: 'v2.0.0',
-      fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+      fixtureUrl: Uri.parse('https://httpbin.org'),
       deviceIds: const <String, String>{'android': 'emulator-5554'},
       runCommand: (command) async {
         commands.add(command);
@@ -93,7 +93,7 @@ void main() {
       runtimeProofTracker: proofTracker,
     );
 
-    await runner(const VerificationExecutionId('android-linux'));
+    await runner(const VerificationExecutionId('candidate-android'));
 
     final flutterBuilds = commands
         .where(
@@ -106,7 +106,7 @@ void main() {
     expect(
       flutterBuilds.single.arguments,
       contains(
-        '--dart-define=NEXA_HTTP_FIXTURE_URL=http://127.0.0.1:8080/healthz',
+        '--dart-define=NEXA_HTTP_FIXTURE_URL=https://httpbin.org',
       ),
     );
     expect(

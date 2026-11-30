@@ -3,6 +3,28 @@ enum BenchmarkScenario {
   image,
 }
 
+enum BenchmarkPair {
+  dioVsDioRust,
+  dartVsNexa,
+}
+
+extension BenchmarkPairLabels on BenchmarkPair {
+  String get label => switch (this) {
+    BenchmarkPair.dioVsDioRust => 'Dio vs Dio (Rust)',
+    BenchmarkPair.dartVsNexa => 'Dart vs nexa_http',
+  };
+
+  String get baselineLabel => switch (this) {
+    BenchmarkPair.dioVsDioRust => 'Dio',
+    BenchmarkPair.dartVsNexa => 'Dart HttpClient',
+  };
+
+  String get candidateLabel => switch (this) {
+    BenchmarkPair.dioVsDioRust => 'Dio (Rust)',
+    BenchmarkPair.dartVsNexa => 'nexa_http',
+  };
+}
+
 final class BenchmarkExecutionResult {
   const BenchmarkExecutionResult({
     required this.dartMetrics,
@@ -11,6 +33,9 @@ final class BenchmarkExecutionResult {
 
   final BenchmarkMetrics dartMetrics;
   final BenchmarkMetrics nexaMetrics;
+
+  BenchmarkMetrics get baselineMetrics => dartMetrics;
+  BenchmarkMetrics get candidateMetrics => nexaMetrics;
 }
 
 final class BenchmarkConfig {
@@ -22,6 +47,7 @@ final class BenchmarkConfig {
     required this.payloadSize,
     required this.warmupRequests,
     required this.timeoutMillis,
+    this.pair = BenchmarkPair.dioVsDioRust,
   });
 
   final String baseUrl;
@@ -31,6 +57,7 @@ final class BenchmarkConfig {
   final int payloadSize;
   final int warmupRequests;
   final int timeoutMillis;
+  final BenchmarkPair pair;
 
   Duration get timeout => Duration(milliseconds: timeoutMillis);
 }

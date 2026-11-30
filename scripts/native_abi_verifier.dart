@@ -1,12 +1,12 @@
 import 'dart:io';
 
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
 import 'native_abi_contract.dart';
 
-enum NexaHttpNativeAbiHost { android, apple, windows }
+enum NexaHttpNativeAbiHost { android, apple, windows, linux }
 
 typedef NexaHttpNativeSymbolCommandRunner =
     Future<NexaHttpNativeSymbolCommandResult> Function(
@@ -42,7 +42,7 @@ NexaHttpNativeAbiHost currentNexaHttpNativeAbiHost() {
     return NexaHttpNativeAbiHost.windows;
   }
   if (Platform.isLinux) {
-    return NexaHttpNativeAbiHost.android;
+    return NexaHttpNativeAbiHost.linux;
   }
   throw UnsupportedError(
     'Native ABI verification is not configured for ${Platform.operatingSystem}.',
@@ -218,6 +218,7 @@ List<_NexaHttpNativeAbiArtifact> _nativeAbiArtifactsForHost(
     NexaHttpNativeAbiHost.android => const <String>{'android'},
     NexaHttpNativeAbiHost.apple => const <String>{'ios', 'macos'},
     NexaHttpNativeAbiHost.windows => const <String>{'windows'},
+    NexaHttpNativeAbiHost.linux => const <String>{'linux'},
   };
   final artifactsByPath = <String, _NexaHttpNativeAbiArtifact>{};
   for (final target in nexaHttpSupportedNativeTargets) {
@@ -255,8 +256,9 @@ List<NexaHttpNativeSymbolCommand> _symbolCommandsForArtifact(
   Map<String, String> environment,
 ) {
   return switch (artifact.platform) {
-    'android' => <NexaHttpNativeSymbolCommand>[
-      ..._androidNdkLlvmNmCommands(artifact.file, environment),
+    'android' || 'linux' => <NexaHttpNativeSymbolCommand>[
+      if (artifact.platform == 'android')
+        ..._androidNdkLlvmNmCommands(artifact.file, environment),
       NexaHttpNativeSymbolCommand('llvm-nm', <String>[
         '-D',
         '--defined-only',
@@ -384,9 +386,7 @@ String _failureMessage(
 }
 
 String _readSdkVersion(String workspaceRoot) {
-  final pubspec = File(
-    p.join(workspaceRoot, 'packages', 'nexa_http', 'pubspec.yaml'),
-  );
+  final pubspec = File(p.join(workspaceRoot, 'pubspec.yaml'));
   if (!pubspec.existsSync()) {
     return '<unknown>';
   }

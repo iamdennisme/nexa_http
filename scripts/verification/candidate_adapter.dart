@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 
 import '../native_abi_verifier.dart';
 import '../native_payload_identity.dart';
@@ -84,7 +84,7 @@ Future<VerificationPreparedArtifactProof> _candidatePreparedArtifactProof(
     absolutePreparedFile: file.absolute.path,
     sha256: digest,
     identitySha256: switch (target.targetOS) {
-      'android' || 'windows' => digest,
+      'android' || 'windows' || 'linux' => digest,
       _ => await identityDigest(file, platform: target.targetOS),
     },
     sourceIdentity: 'candidate:${candidate.candidateId}:${candidate.digest}',
@@ -110,6 +110,7 @@ VerifiedCandidateConsumer createCandidateAbiConsumer(
       'candidate-ios' => 'ios',
       'candidate-macos' => 'macos',
       'candidate-windows' => 'windows',
+      'candidate-linux' => 'linux',
       _ => throw StateError(
         'No candidate ABI platform mapping for execution $executionId',
       ),
@@ -151,6 +152,7 @@ VerifiedCandidateRuntimeConsumer createCandidateRuntimeConsumer({
       'candidate-ios' => 'ios',
       'candidate-macos' => 'macos',
       'candidate-windows' => 'windows',
+      'candidate-linux' => 'linux',
       _ => throw StateError(
         'No candidate runtime platform mapping for execution $executionId',
       ),

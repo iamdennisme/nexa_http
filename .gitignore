@@ -31,7 +31,6 @@ migrate_working_dir/
 /target/
 **/doc/api/
 .dart_tool/
-.fvm/
 .flutter-plugins
 .flutter-plugins-dependencies
 **/pubspec_overrides.yaml
@@ -46,8 +45,6 @@ packages/nexa_http_native_linux/linux/Libraries/*.so
 packages/nexa_http_native_ios/ios/Flutter/Generated.xcconfig
 packages/nexa_http_native_ios/ios/Flutter/flutter_export_environment.sh
 packages/nexa_http_native_macos/macos/Flutter/ephemeral/
-# FVM Version Cache
-.fvm/
 .worktrees/
 
 # Local AI tooling metadata
@@ -77,3 +74,5 @@ packages/nexa_http_native_macos/macos/Flutter/ephemeral/
 /.roo/
 /.trae/
 /.windsurf/
+# Library package: do not commit lockfile
+packages/nexa_http_dio/pubspec.lock

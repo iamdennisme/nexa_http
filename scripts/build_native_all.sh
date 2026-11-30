@@ -9,6 +9,7 @@ platform_scripts=(
   build_native_android.sh
   build_native_ios.sh
   build_native_windows.sh
+  build_native_linux.sh
 )
 
 for platform_script in "${platform_scripts[@]}"; do

@@ -1,27 +1,26 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../scripts/generate_native_asset_manifest.dart' as generate_manifest;
 
 void main() {
-  test('manifest generator script delegates to nexa_http_native_internal', () {
+  test('manifest generator script delegates to root native build hook helper', () {
     final script = File(
       'scripts/generate_native_asset_manifest.dart',
     ).readAsStringSync();
 
     expect(
       script,
-      contains(
-        "package:nexa_http_native_internal/nexa_http_native_internal.dart",
-      ),
+      contains('package:nexa_http/src/native/nexa_http_native_build_hook.dart'),
     );
   });
 
   test(
-    'manifest generator script preserves current manifest and checksum outputs',
+    'manifest generator script emits manifest and SHA256SUMS for all 6 targets',
     () async {
       final tempDir = await Directory.systemTemp.createTemp(
         'nexa-http-generate-manifest-script-',
@@ -34,19 +33,10 @@ void main() {
 
       final distDir = Directory(p.join(tempDir.path, 'dist-native-assets'))
         ..createSync(recursive: true);
-      final fileNames = <String>[
-        'nexa_http-native-android-arm64-v8a.so',
-        'nexa_http-native-android-armeabi-v7a.so',
-        'nexa_http-native-android-x86_64.so',
-        'nexa_http-native-ios-arm64.dylib',
-        'nexa_http-native-ios-sim-arm64.dylib',
-        'nexa_http-native-ios-sim-x64.dylib',
-        'nexa_http-native-macos-arm64.dylib',
-        'nexa_http-native-macos-x64.dylib',
-        'nexa_http-native-windows-x64.dll',
-      ];
-      for (final fileName in fileNames) {
-        await File(p.join(distDir.path, fileName)).writeAsString(fileName);
+      for (final target in nexaHttpSupportedNativeTargets) {
+        await File(
+          p.join(distDir.path, target.releaseAssetFileName),
+        ).writeAsString(target.releaseAssetFileName);
       }
 
       final manifestPath = p.join(
@@ -75,12 +65,12 @@ void main() {
 
       expect(manifest['package'], 'nexa_http');
       expect(manifest.containsKey('package_version'), isFalse);
-      expect(assets, hasLength(9));
+      expect(assets, hasLength(6));
       expect(
         (assets.first as Map<String, Object?>)['source_url'],
         'https://example.com/download/native/nexa_http-native-android-arm64-v8a.so',
       );
-      expect(shaLines, hasLength(9));
+      expect(shaLines, hasLength(6));
     },
   );
 }

@@ -1,7 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 import 'package:path/path.dart' as p;
 import 'package:yaml/yaml.dart';
 
@@ -21,11 +21,7 @@ enum ReleaseValidationMode { pullRequest, dispatch }
 
 const nexaHttpReleasePackageNames = <String>[
   'nexa_http',
-  'nexa_http_native_internal',
-  'nexa_http_native_android',
-  'nexa_http_native_ios',
-  'nexa_http_native_macos',
-  'nexa_http_native_windows',
+  'nexa_http_dio',
 ];
 
 final class ReleaseTransactionInput {
@@ -225,9 +221,9 @@ Future<Map<String, String>> readNexaHttpPackageVersions(
 ) async {
   final versions = <String, String>{};
   for (final packageName in nexaHttpReleasePackageNames) {
-    final pubspec = File(
-      p.join(workspaceRoot, 'packages', packageName, 'pubspec.yaml'),
-    );
+    final pubspec = packageName == 'nexa_http'
+        ? File(p.join(workspaceRoot, 'pubspec.yaml'))
+        : File(p.join(workspaceRoot, 'packages', packageName, 'pubspec.yaml'));
     if (!pubspec.existsSync()) {
       throw StateError(
         'Release package pubspec does not exist: ${pubspec.path}',

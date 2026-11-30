@@ -107,11 +107,13 @@ VerificationCliCommand parseVerificationCliCommand(List<String> arguments) {
   throw VerificationCliUsageError('Unknown workspace command: $command');
 }
 
+const defaultVerificationFixtureUrl = 'https://httpbin.org';
+
 VerificationIntegrationCliInput parseIntegrationCliInput(
   List<String> arguments,
 ) {
   String? executionValue;
-  String? fixtureUrlValue;
+  String fixtureUrlValue = defaultVerificationFixtureUrl;
   File? reportOut;
   final deviceIds = <String, String>{};
 
@@ -151,9 +153,9 @@ VerificationIntegrationCliInput parseIntegrationCliInput(
     }
   }
 
-  if (executionValue == null || fixtureUrlValue == null) {
+  if (executionValue == null || executionValue.isEmpty) {
     throw const VerificationCliUsageError(
-      'verify-integration requires --execution and --fixture-url',
+      'verify-integration requires --execution',
     );
   }
   final executionId = VerificationExecutionId(executionValue);
@@ -232,10 +234,17 @@ VerificationCandidateCliInput parseCandidateCliInput(List<String> arguments) {
     }
     values[option] = value;
   }
-  if (values.length != 6 || values.values.any((value) => value.isEmpty)) {
+  const requiredOptions = <String>[
+    '--execution',
+    '--candidate-dir',
+    '--candidate-id',
+    '--candidate-digest',
+    '--sdk-ref',
+  ];
+  if (requiredOptions.any((key) => (values[key] ?? '').isEmpty)) {
     throw const VerificationCliUsageError(
       'verify-release-candidate requires execution, candidate directory, '
-      'candidate ID/digest, SDK ref, fixture URL and device',
+      'candidate ID/digest, SDK ref and device',
     );
   }
   final executionId = VerificationExecutionId(values['--execution']!);
@@ -257,11 +266,12 @@ VerificationCandidateCliInput parseCandidateCliInput(List<String> arguments) {
       'Candidate ID must use gha:<run-id>:<artifact-id>',
     );
   }
-  final fixtureUrl = Uri.tryParse(values['--fixture-url']!);
+  final fixtureUrlRaw = values['--fixture-url'] ?? defaultVerificationFixtureUrl;
+  final fixtureUrl = Uri.tryParse(fixtureUrlRaw);
   if (fixtureUrl == null ||
       (fixtureUrl.scheme != 'http' && fixtureUrl.scheme != 'https')) {
     throw VerificationCliUsageError(
-      'Invalid candidate fixture URL: ${values['--fixture-url']}',
+      'Invalid candidate fixture URL: $fixtureUrlRaw',
     );
   }
   return VerificationCandidateCliInput(
@@ -317,6 +327,7 @@ String _candidateTargetOS(VerificationExecutionId executionId) {
     'candidate-ios' => 'ios',
     'candidate-macos' => 'macos',
     'candidate-windows' => 'windows',
+    'candidate-linux' => 'linux',
     _ => throw VerificationCliUsageError(
       'Unknown release-candidate execution: $executionId',
     ),

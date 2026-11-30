@@ -1,0 +1,7 @@
+include: package:lints/recommended.yaml
+
+analyzer:
+  exclude:
+    - app/**
+    - packages/**
+    - lib/src/native/nexa_http_native_ffi.dart

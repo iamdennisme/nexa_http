@@ -17,10 +17,10 @@ void main() {
 
       expect(source, contains("import 'package:nexa_http/nexa_http.dart';"));
       expect(source, isNot(contains('package:nexa_http_native_')));
-      expect(source, contains('.newCall(request).execute()'));
-      expect(source, contains('await response.body!.string()'));
+      expect(source, contains('client.send('));
+      expect(source, contains('await getResp.body.string()'));
       expect(source, contains('NexaHttpClient? client;'));
-      expect(source, contains('client = NexaHttpClientBuilder()'));
+      expect(source, contains('client = NexaHttpClient('));
       expect(source, contains('await client?.close()'));
       const proofMarker =
           'NEXA_HTTP_RUNTIME_PROOF '
@@ -29,11 +29,9 @@ void main() {
           '"client_closed":true}';
       expect(source, contains(proofMarker));
       expect(source, isNot(contains('NEXA_HTTP_RUNTIME_SMOKE_OK')));
-      final requestCompleted = source.indexOf(
-        'await client.newCall(request).execute()',
-      );
+      final requestCompleted = source.indexOf('final getResp = await');
       final bodyConsumedAndReleased = source.indexOf(
-        'await response.body!.string()',
+        'await getResp.body.string()',
       );
       final clientClosed = source.indexOf('await client?.close()');
       expect(bodyConsumedAndReleased, greaterThan(requestCompleted));
@@ -87,16 +85,11 @@ void main() {
     expect(source, contains('jsonEncode(failure)'));
   });
 
-  test('path consumer declares only the public package and target carrier', () {
+  test('path consumer declares only the root nexa_http package', () {
     final pubspec = buildPathConsumerPubspec('/snapshot', targetOS: 'ios');
 
-    expect(pubspec, contains(p.join('/snapshot', 'packages', 'nexa_http')));
-    expect(
-      pubspec,
-      contains(p.join('/snapshot', 'packages', 'nexa_http_native_ios')),
-    );
-    expect(pubspec, isNot(contains('nexa_http_native_internal:')));
-    expect(pubspec, isNot(contains('nexa_http_native_macos:')));
+    expect(pubspec, contains('  nexa_http:\n    path: /snapshot\n'));
+    expect(pubspec, isNot(contains('nexa_http_native_')));
   });
 
   test(
@@ -119,16 +112,20 @@ void main() {
     },
   );
 
-  test('Apple execution keeps iOS and macOS consumer proofs separate', () {
-    final platforms = externalConsumerPlatformsForExecution(
-      const VerificationExecutionId('apple-macos'),
-    );
+  test(
+    'Apple/Android execution keeps Android, iOS, and macOS consumer proofs separate',
+    () {
+      final platforms = externalConsumerPlatformsForExecution(
+        const VerificationExecutionId('apple-android-macos'),
+      );
 
-    expect(platforms.map((platform) => platform.targetOS), <String>[
-      'ios',
-      'macos',
-    ]);
-  });
+      expect(platforms.map((platform) => platform.targetOS), <String>[
+        'android',
+        'ios',
+        'macos',
+      ]);
+    },
+  );
 
   test('Apple distribution resolves the single final app bundle', () async {
     final root = await Directory.systemTemp.createTemp(
@@ -143,16 +140,16 @@ void main() {
     expect(resolved.absolute.path, app.absolute.path);
   });
 
-  test('Android runtime build targets only the x64 emulator ABI', () {
+  test('Android runtime build targets only the arm64 emulator ABI', () {
     final platform = externalConsumerPlatformsForExecution(
-      const VerificationExecutionId('android-linux'),
+      const VerificationExecutionId('candidate-android'),
     ).single;
 
     expect(platform.buildArguments, <String>[
       'build',
       'apk',
       '--release',
-      '--target-platform=android-x64',
+      '--target-platform=android-arm64',
     ]);
   });
 
@@ -199,7 +196,7 @@ void main() {
 
       final runner = createExternalConsumerRunner(
         fixtureRoot: Directory(p.join(tempRoot.path, 'fixtures')),
-        fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+        fixtureUrl: Uri.parse('https://httpbin.org'),
         prepareSource: (_) async => sourceRoot,
         runCommand: runCommand,
         runRuntimeSmoke: createFlutterRuntimeSmokeRunner(
@@ -210,7 +207,7 @@ void main() {
         ),
       );
 
-      await runner(const VerificationExecutionId('android-linux'));
+      await runner(const VerificationExecutionId('candidate-android'));
 
       final flutterBuilds = commands
           .where(
@@ -223,7 +220,7 @@ void main() {
       expect(
         flutterBuilds.single.arguments,
         contains(
-          '--dart-define=NEXA_HTTP_FIXTURE_URL=http://127.0.0.1:8080/healthz',
+          '--dart-define=NEXA_HTTP_FIXTURE_URL=https://httpbin.org',
         ),
       );
       expect(
@@ -264,13 +261,21 @@ void main() {
       final runtimePlatforms = <String>[];
       final runner = createExternalConsumerRunner(
         fixtureRoot: Directory(p.join(tempRoot.path, 'fixtures')),
-        fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+        fixtureUrl: Uri.parse('https://httpbin.org'),
         prepareSource: (_) async {
           prepareRuns += 1;
           return sourceRoot;
         },
         runCommand: (command) async {
           commands.add(command);
+          if (command.arguments case <String>[
+            'create',
+            '--platforms=android',
+            _,
+            _,
+          ]) {
+            await _writeAndroidMainManifest(command.workingDirectory);
+          }
           if (command.arguments case <String>[
             'create',
             '--platforms=macos',
@@ -305,11 +310,11 @@ void main() {
             },
       );
 
-      await runner(const VerificationExecutionId('apple-macos'));
+      await runner(const VerificationExecutionId('apple-android-macos'));
 
       expect(prepareRuns, 1);
-      expect(commands, hasLength(6));
-      expect(runtimePlatforms, <String>['ios', 'macos']);
+      expect(commands, hasLength(9));
+      expect(runtimePlatforms, <String>['android', 'ios', 'macos']);
       for (final targetOS in runtimePlatforms) {
         final fixture = Directory(p.join(tempRoot.path, 'fixtures', targetOS));
         expect(File(p.join(fixture.path, 'pubspec.yaml')).existsSync(), isTrue);
@@ -345,7 +350,7 @@ void main() {
         targetOS: 'macos',
         buildArguments: <String>[],
       ),
-      fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+      fixtureUrl: Uri.parse('https://httpbin.org'),
       environment: const <String, String>{},
     );
 
@@ -356,7 +361,7 @@ void main() {
       '-d',
       'device-macos',
       '--debug',
-      '--dart-define=NEXA_HTTP_FIXTURE_URL=http://127.0.0.1:8080/healthz',
+      '--dart-define=NEXA_HTTP_FIXTURE_URL=https://httpbin.org',
     ]);
   });
 
@@ -374,7 +379,7 @@ void main() {
           targetOS: 'macos',
           buildArguments: <String>[],
         ),
-        fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+        fixtureUrl: Uri.parse('https://httpbin.org'),
         environment: const <String, String>{},
       ),
       throwsA(isA<StateError>()),
@@ -475,7 +480,7 @@ void main() {
           targetOS: 'macos',
           buildArguments: <String>[],
         ),
-        fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+        fixtureUrl: Uri.parse('https://httpbin.org'),
         environment: const <String, String>{},
       ),
       completes,
@@ -503,7 +508,7 @@ void main() {
         targetOS: 'android',
         buildArguments: <String>[],
       ),
-      fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+      fixtureUrl: Uri.parse('https://httpbin.org'),
       environment: const <String, String>{},
     );
 
@@ -526,10 +531,6 @@ void main() {
         <Object>[
           'adb',
           <String>['-s', 'emulator-5554', 'logcat', '-c'],
-        ],
-        <Object>[
-          'adb',
-          <String>['-s', 'emulator-5554', 'reverse', 'tcp:8080', 'tcp:8080'],
         ],
         <Object>[
           'adb',
@@ -606,7 +607,7 @@ void main() {
           targetOS: 'android',
           buildArguments: <String>[],
         ),
-        fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+        fixtureUrl: Uri.parse('https://httpbin.org'),
         environment: const <String, String>{},
       );
 
@@ -659,7 +660,7 @@ void main() {
           targetOS: 'android',
           buildArguments: <String>[],
         ),
-        fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+        fixtureUrl: Uri.parse('https://httpbin.org'),
         environment: const <String, String>{},
       ),
       throwsA(same(failure)),
@@ -706,7 +707,7 @@ void main() {
           targetOS: 'android',
           buildArguments: <String>[],
         ),
-        fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+        fixtureUrl: Uri.parse('https://httpbin.org'),
         environment: const <String, String>{},
       ),
       throwsA(same(failure)),
@@ -750,7 +751,7 @@ void main() {
             targetOS: 'android',
             buildArguments: <String>[],
           ),
-          fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+          fixtureUrl: Uri.parse('https://httpbin.org'),
           environment: const <String, String>{},
         ),
         throwsA(
@@ -836,7 +837,7 @@ void main() {
         targetOS: 'android',
         buildArguments: <String>[],
       ),
-      fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+      fixtureUrl: Uri.parse('https://httpbin.org'),
       environment: const <String, String>{},
     );
 
@@ -887,7 +888,7 @@ void main() {
           targetOS: 'android',
           buildArguments: <String>[],
         ),
-        fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+        fixtureUrl: Uri.parse('https://httpbin.org'),
         environment: const <String, String>{},
       );
 
@@ -920,7 +921,7 @@ void main() {
           targetOS: 'android',
           buildArguments: <String>[],
         ),
-        fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+        fixtureUrl: Uri.parse('https://httpbin.org'),
         environment: const <String, String>{},
       ),
       throwsA(isA<StateError>()),
@@ -956,7 +957,7 @@ void main() {
             targetOS: 'android',
             buildArguments: <String>[],
           ),
-          fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
+          fixtureUrl: Uri.parse('https://httpbin.org'),
           environment: const <String, String>{},
         ),
         throwsA(isA<StateError>()),
@@ -967,6 +968,9 @@ void main() {
   test(
     'uniqueness returns runtime proofs for the matching packaged digests',
     () async {
+      const androidDigest =
+          '11111111111111111111111111111111'
+          '11111111111111111111111111111111';
       const iosDigest =
           'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
           'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -975,29 +979,36 @@ void main() {
           'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
       final session = await _createAppleProofSession(
         preparedArtifactProofs: <VerificationPreparedArtifactProof>[
+          _androidPreparedProof(androidDigest),
           _iosPreparedProof(iosDigest),
           _macosPreparedProof(macosDigest),
         ],
+        androidPackagedDigest: androidDigest,
         iosPackagedDigest: iosDigest,
         macosPackagedDigest: macosDigest,
       );
       addTearDown(session.close);
 
-      await session.runner(const VerificationExecutionId('apple-macos'));
+      await session.runner(
+        const VerificationExecutionId('apple-android-macos'),
+      );
       final proofs = await session.verifyArtifactUniqueness(
-        const VerificationExecutionId('apple-macos'),
+        const VerificationExecutionId('apple-android-macos'),
       );
 
-      expect(proofs, hasLength(2));
+      expect(proofs, hasLength(3));
       expect(proofs.map((proof) => proof.target.targetOS), <String>[
+        'android',
         'ios',
         'macos',
       ]);
       expect(proofs.map((proof) => proof.absolutePackagedFile), <String>[
+        '/packaged/android.dylib',
         '/packaged/ios.dylib',
         '/packaged/macos.dylib',
       ]);
       expect(proofs.map((proof) => proof.sha256), <String>[
+        androidDigest,
         iosDigest,
         macosDigest,
       ]);
@@ -1013,6 +1024,9 @@ void main() {
   );
 
   test('uniqueness rejects a packaged digest with no prepared match', () async {
+    const androidDigest =
+        '11111111111111111111111111111111'
+        '11111111111111111111111111111111';
     const preparedIosDigest =
         'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
         'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -1024,18 +1038,22 @@ void main() {
         'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     final session = await _createAppleProofSession(
       preparedArtifactProofs: <VerificationPreparedArtifactProof>[
+        _androidPreparedProof(androidDigest),
         _iosPreparedProof(preparedIosDigest),
         _macosPreparedProof(macosDigest),
       ],
+      androidPackagedDigest: androidDigest,
       iosPackagedDigest: packagedIosDigest,
       macosPackagedDigest: macosDigest,
     );
     addTearDown(session.close);
-    await session.runner(const VerificationExecutionId('apple-macos'));
+    await session.runner(
+      const VerificationExecutionId('apple-android-macos'),
+    );
 
     expect(
       () => session.verifyArtifactUniqueness(
-        const VerificationExecutionId('apple-macos'),
+        const VerificationExecutionId('apple-android-macos'),
       ),
       throwsA(
         isA<StateError>().having(
@@ -1055,6 +1073,9 @@ void main() {
   });
 
   test('uniqueness rejects ambiguous prepared proofs', () async {
+    const androidDigest =
+        '11111111111111111111111111111111'
+        '11111111111111111111111111111111';
     const iosDigest =
         'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa'
         'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
@@ -1063,19 +1084,23 @@ void main() {
         'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     final session = await _createAppleProofSession(
       preparedArtifactProofs: <VerificationPreparedArtifactProof>[
+        _androidPreparedProof(androidDigest),
         _iosPreparedProof(iosDigest),
         _iosPreparedProof(iosDigest),
         _macosPreparedProof(macosDigest),
       ],
+      androidPackagedDigest: androidDigest,
       iosPackagedDigest: iosDigest,
       macosPackagedDigest: macosDigest,
     );
     addTearDown(session.close);
-    await session.runner(const VerificationExecutionId('apple-macos'));
+    await session.runner(
+      const VerificationExecutionId('apple-android-macos'),
+    );
 
     expect(
       () => session.verifyArtifactUniqueness(
-        const VerificationExecutionId('apple-macos'),
+        const VerificationExecutionId('apple-android-macos'),
       ),
       throwsA(
         isA<StateError>().having(
@@ -1128,6 +1153,22 @@ void main() {
   });
 }
 
+VerificationPreparedArtifactProof _androidPreparedProof(String digest) {
+  return VerificationPreparedArtifactProof(
+    target: VerificationNativeTargetTuple(
+      targetOS: 'android',
+      targetArchitecture: 'arm64',
+      targetSdk: null,
+      rustTarget: 'aarch64-linux-android',
+    ),
+    nativeAssetId: 'package:nexa_http/src/native/nexa_http_native_ffi.dart',
+    absolutePreparedFile: '/prepared/android.so',
+    sha256: digest,
+    identitySha256: digest,
+    sourceIdentity: 'workspace',
+  );
+}
+
 VerificationPreparedArtifactProof _iosPreparedProof(String digest) {
   return VerificationPreparedArtifactProof(
     target: VerificationNativeTargetTuple(
@@ -1136,8 +1177,7 @@ VerificationPreparedArtifactProof _iosPreparedProof(String digest) {
       targetSdk: 'simulator',
       rustTarget: 'aarch64-apple-ios-sim',
     ),
-    nativeAssetId:
-        'package:nexa_http_native_ios/src/native/nexa_http_native_ffi.dart',
+    nativeAssetId: 'package:nexa_http/src/native/nexa_http_native_ffi.dart',
     absolutePreparedFile: '/prepared/ios.dylib',
     sha256: digest,
     identitySha256: digest,
@@ -1153,8 +1193,7 @@ VerificationPreparedArtifactProof _macosPreparedProof(String digest) {
       targetSdk: null,
       rustTarget: 'aarch64-apple-darwin',
     ),
-    nativeAssetId:
-        'package:nexa_http_native_macos/src/native/nexa_http_native_ffi.dart',
+    nativeAssetId: 'package:nexa_http/src/native/nexa_http_native_ffi.dart',
     absolutePreparedFile: '/prepared/macos.dylib',
     sha256: digest,
     identitySha256: digest,
@@ -1164,17 +1203,35 @@ VerificationPreparedArtifactProof _macosPreparedProof(String digest) {
 
 Future<ExternalConsumerVerificationSession> _createAppleProofSession({
   required List<VerificationPreparedArtifactProof> preparedArtifactProofs,
+  required String androidPackagedDigest,
   required String iosPackagedDigest,
   required String macosPackagedDigest,
 }) {
   final runtimeProofTracker = ExternalRuntimeProofMarkerTracker();
   return createExternalConsumerSession(
     workspaceRoot: '/workspace',
-    fixtureUrl: Uri.parse('http://127.0.0.1:8080/healthz'),
-    deviceIds: const <String, String>{'ios': 'ios-simulator', 'macos': 'macos'},
+    fixtureUrl: Uri.parse('https://httpbin.org'),
+    deviceIds: const <String, String>{
+      'android': 'emulator-5554',
+      'ios': 'ios-simulator',
+      'macos': 'macos',
+    },
     runCommand: (command) async {
       if (command.arguments case <String>['run', ...]) {
         runtimeProofTracker.observeLine(_runtimeProofMarkerLine);
+      }
+      if (command.executable == 'adb' &&
+          command.arguments.contains('logcat') &&
+          command.arguments.contains('-d')) {
+        runtimeProofTracker.observeLine(_runtimeProofMarkerLine);
+      }
+      if (command.arguments case <String>[
+        'create',
+        '--platforms=android',
+        _,
+        _,
+      ]) {
+        await _writeAndroidMainManifest(command.workingDirectory);
       }
       if (command.arguments case <String>[
         'create',
@@ -1183,6 +1240,22 @@ Future<ExternalConsumerVerificationSession> _createAppleProofSession({
         _,
       ]) {
         await _writeMacosEntitlementFixtures(command.workingDirectory);
+      }
+      if (command.arguments case <String>['build', 'apk', ...]) {
+        final apkFile = File(
+          p.join(
+            command.workingDirectory,
+            'build',
+            'app',
+            'outputs',
+            'flutter-apk',
+            'app-release.apk',
+          ),
+        );
+        await apkFile.parent.create(recursive: true);
+        await apkFile.writeAsBytes(
+          _minimalStoredZipBytes('lib/arm64-v8a/libnexa_http_native.so'),
+        );
       }
       if (command.arguments case <String>['build', 'ios', ...]) {
         await Directory(
@@ -1212,12 +1285,15 @@ Future<ExternalConsumerVerificationSession> _createAppleProofSession({
     runtimeProofTracker: runtimeProofTracker,
     preparedArtifactProofs: preparedArtifactProofs,
     verifyUniquePayload: ({required distribution, required platform}) async {
+      final digest = switch (platform) {
+        'android' => androidPackagedDigest,
+        'ios' => iosPackagedDigest,
+        _ => macosPackagedDigest,
+      };
       return VerifiedNativePayload(
         file: File('/packaged/$platform.dylib'),
-        sha256: platform == 'ios' ? iosPackagedDigest : macosPackagedDigest,
-        identitySha256: platform == 'ios'
-            ? iosPackagedDigest
-            : macosPackagedDigest,
+        sha256: digest,
+        identitySha256: digest,
       );
     },
   );
@@ -1277,4 +1353,64 @@ Future<void> _writeAndroidMainManifest(String fixturePath) async {
     <application android:label="fixture" />
 </manifest>
 ''');
+}
+
+List<int> _minimalStoredZipBytes(String entryName) {
+  final nameBytes = entryName.codeUnits;
+  final nameLen = nameBytes.length;
+  final localHeaderOffset = 0;
+  final localHeader = <int>[
+    0x50, 0x4b, 0x03, 0x04, // local file header signature
+    20, 0, // version needed
+    0, 0, // flags
+    0, 0, // compression = stored
+    0, 0, 0, 0, // mod time/date
+    0, 0, 0, 0, // crc32 (empty file = 0)
+    0, 0, 0, 0, // compressed size = 0
+    0, 0, 0, 0, // uncompressed size = 0
+    nameLen & 0xff, (nameLen >> 8) & 0xff, // file name length
+    0, 0, // extra field length
+    ...nameBytes,
+  ];
+  final centralOffset = localHeader.length;
+  final centralHeader = <int>[
+    0x50, 0x4b, 0x01, 0x02, // central directory file header signature
+    20, 0, // version made by
+    20, 0, // version needed
+    0, 0, // flags
+    0, 0, // compression = stored
+    0, 0, 0, 0, // mod time/date
+    0, 0, 0, 0, // crc32
+    0, 0, 0, 0, // compressed size
+    0, 0, 0, 0, // uncompressed size
+    nameLen & 0xff, (nameLen >> 8) & 0xff, // file name length
+    0, 0, // extra length
+    0, 0, // comment length
+    0, 0, // disk number
+    0, 0, // internal attributes
+    0, 0, 0, 0, // external attributes
+    localHeaderOffset & 0xff,
+    (localHeaderOffset >> 8) & 0xff,
+    (localHeaderOffset >> 16) & 0xff,
+    (localHeaderOffset >> 24) & 0xff,
+    ...nameBytes,
+  ];
+  final centralSize = centralHeader.length;
+  final eocd = <int>[
+    0x50, 0x4b, 0x05, 0x06, // end of central directory signature
+    0, 0, // disk number
+    0, 0, // start disk
+    1, 0, // entries on this disk
+    1, 0, // total entries
+    centralSize & 0xff,
+    (centralSize >> 8) & 0xff,
+    (centralSize >> 16) & 0xff,
+    (centralSize >> 24) & 0xff,
+    centralOffset & 0xff,
+    (centralOffset >> 8) & 0xff,
+    (centralOffset >> 16) & 0xff,
+    (centralOffset >> 24) & 0xff,
+    0, 0, // comment length
+  ];
+  return <int>[...localHeader, ...centralHeader, ...eocd];
 }

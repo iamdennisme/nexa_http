@@ -16,8 +16,6 @@ typedef struct NexaHttpHeaderEntry {
 } NexaHttpHeaderEntry;
 
 typedef struct NexaHttpClientConfigArgs {
-  const NexaHttpHeaderEntry* default_headers_ptr;
-  uintptr_t default_headers_len;
   const char* user_agent_ptr;
   uintptr_t user_agent_len;
   uint64_t timeout_ms;

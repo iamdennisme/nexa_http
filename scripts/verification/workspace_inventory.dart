@@ -84,11 +84,16 @@ bool _usesFlutter(YamlMap pubspec) {
 Future<List<Directory>> discoverWorkspacePackageDirectories(
   String workspaceRoot,
 ) async {
+  final directories = <String, Directory>{};
+  final rootDir = Directory(workspaceRoot).absolute;
+  if (File(p.join(rootDir.path, 'pubspec.yaml')).existsSync()) {
+    directories[rootDir.path] = rootDir;
+  }
+
   final roots = <Directory>[
     Directory(p.join(workspaceRoot, 'packages')),
     Directory(p.join(workspaceRoot, 'app')),
   ];
-  final directories = <String, Directory>{};
 
   for (final root in roots) {
     if (!root.existsSync()) {

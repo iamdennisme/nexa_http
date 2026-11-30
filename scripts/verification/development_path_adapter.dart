@@ -34,12 +34,18 @@ List<List<String>> _buildCommandsForExecution(
   VerificationExecutionId executionId,
 ) {
   return switch (executionId.value) {
-    'android-linux' => <List<String>>[
-      const <String>['build', 'apk', '--debug'],
+    'linux-x64' => <List<String>>[
+      const <String>['build', 'linux', '--debug'],
     ],
-    'apple-macos' => <List<String>>[
+    'apple-android-macos' => <List<String>>[
       const <String>['build', 'macos', '--debug'],
       const <String>['build', 'ios', '--simulator', '--debug', '--no-codesign'],
+      const <String>[
+        'build',
+        'apk',
+        '--debug',
+        '--target-platform=android-arm64',
+      ],
     ],
     'windows-x64' => <List<String>>[
       const <String>['build', 'windows', '--debug'],

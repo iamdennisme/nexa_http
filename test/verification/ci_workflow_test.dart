@@ -13,12 +13,9 @@ void main() {
     expect(workflow, contains('verify-static --aggregate-reports'));
     expect(workflow, contains('verify-integration --aggregate-reports'));
     expect(workflow, contains('scripts/wait_android_package_service.sh'));
-    expect(workflow, contains('target: aosp_atd'));
-    expect(workflow, contains('pre-emulator-launch-script:'));
-    expect(
-      workflow,
-      matches(RegExp(r'check native-build\s+--execution android-linux')),
-    );
+    expect(workflow, contains('target: google_apis'));
+    expect(workflow, contains('arch: arm64-v8a'));
+    expect(workflow, contains('xvfb-run'));
     expect(workflow, isNot(contains('dart test')));
     expect(workflow, isNot(contains('cargo test')));
     expect(workflow, isNot(contains('build_native_')));
@@ -27,7 +24,7 @@ void main() {
     expect(workflow, isNot(contains('continue-on-error')));
   });
 
-  test('workflow fixtures use the device loopback transport only', () {
+  test('workflows have zero local fixture servers or loopback URLs', () {
     final ciWorkflow = File('.github/workflows/ci.yml').readAsStringSync();
     final releaseWorkflow = File(
       '.github/workflows/release-native-assets.yml',
@@ -35,15 +32,9 @@ void main() {
 
     for (final workflow in <String>[ciWorkflow, releaseWorkflow]) {
       expect(workflow, isNot(contains('10.0.2.2')));
+      expect(workflow, isNot(contains('127.0.0.1:8080')));
+      expect(workflow, isNot(contains('fixture_server')));
     }
-    expect(
-      '--fixture-url http://127.0.0.1:8080/healthz'.allMatches(ciWorkflow),
-      hasLength(4),
-    );
-    expect(
-      '--fixture-url http://127.0.0.1:8080/healthz'.allMatches(releaseWorkflow),
-      hasLength(4),
-    );
   });
 
   test('release workflow has one explicit transaction entry surface', () {
@@ -281,12 +272,11 @@ void main() {
         '--candidate-id',
         '--candidate-digest',
         '--sdk-ref',
-        '--fixture-url',
         '--device',
         '--report-out',
       ]) {
         expect(verification, contains(option));
-        expect(option.allMatches(verification), hasLength(4));
+        expect(option.allMatches(verification), hasLength(5));
       }
       expect(
         'actions/download-artifact@v4'.allMatches(verification),

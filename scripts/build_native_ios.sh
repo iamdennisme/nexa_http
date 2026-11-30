@@ -4,9 +4,8 @@ set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/build_native_common.sh"
 
 parse_native_build_args "$@"
-validate_requested_targets aarch64-apple-ios aarch64-apple-ios-sim x86_64-apple-ios
-PACKAGE_ROOT="${REPO_ROOT}/packages/nexa_http_native_ios"
-RUST_CRATE_DIR="${PACKAGE_ROOT}/native/nexa_http_native_ios_ffi"
+validate_requested_targets aarch64-apple-ios aarch64-apple-ios-sim
+RUST_CRATE_DIR="${REPO_ROOT}/native/nexa_http_native_ios_ffi"
 CARGO_MANIFEST_PATH="${RUST_CRATE_DIR}/Cargo.toml"
 
 if [[ "${OSTYPE:-}" != darwin* ]]; then
@@ -22,7 +21,6 @@ for triple in "${TARGETS[@]}"; do
   case "${triple}" in
     aarch64-apple-ios) output_name='nexa_http-native-ios-arm64.dylib' ;;
     aarch64-apple-ios-sim) output_name='nexa_http-native-ios-sim-arm64.dylib' ;;
-    x86_64-apple-ios) output_name='nexa_http-native-ios-sim-x64.dylib' ;;
   esac
   build_args=(
     build

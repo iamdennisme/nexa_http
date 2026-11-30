@@ -3,7 +3,6 @@ use crate::api::ffi_types::{NexaHttpClientConfigArgs, NexaHttpHeaderEntry, NexaH
 use crate::api::request::{
     NativeHttpClientConfig, NativeHttpHeader, NativeHttpOwnedRequestBody, NativeHttpRequest,
 };
-use std::collections::HashMap;
 use std::ffi::c_char;
 use std::slice::from_raw_parts;
 
@@ -17,10 +16,6 @@ pub(crate) fn read_client_config(
         )
     })?;
 
-    let default_headers = read_config_headers(
-        config_args.default_headers_ptr,
-        config_args.default_headers_len,
-    )?;
     let user_agent = read_optional_string_parts(
         config_args.user_agent_ptr,
         config_args.user_agent_len,
@@ -28,7 +23,6 @@ pub(crate) fn read_client_config(
     )?;
 
     Ok(NativeHttpClientConfig {
-        default_headers,
         timeout_ms: if config_args.has_timeout == 0 {
             None
         } else {
@@ -101,17 +95,6 @@ fn read_request_headers(
         let name = read_string_parts(entry.name_ptr, entry.name_len, "request header name")?;
         let value = read_string_parts(entry.value_ptr, entry.value_len, "request header value")?;
         headers.push(NativeHttpHeader { name, value });
-    }
-    Ok(headers)
-}
-
-fn read_config_headers(
-    headers_ptr: *const NexaHttpHeaderEntry,
-    headers_len: usize,
-) -> Result<HashMap<String, String>, NativeError> {
-    let mut headers = HashMap::new();
-    for entry in read_request_headers(headers_ptr, headers_len)? {
-        headers.insert(entry.name, entry.value);
     }
     Ok(headers)
 }
