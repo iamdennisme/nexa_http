@@ -1,7 +1,9 @@
 import 'dart:async';
 import 'dart:io';
 
+import 'package:dio/dio.dart';
 import 'package:nexa_http/nexa_http.dart';
+import 'package:nexa_http_dio/nexa_http_dio.dart';
 
 import 'benchmark_models.dart';
 
@@ -15,16 +17,14 @@ final class BenchmarkRunner {
     final baseUri = Uri.parse(config.baseUrl);
     switch (config.scenario) {
       case BenchmarkScenario.bytes:
+        final boundedSize = config.payloadSize.clamp(1, 102400);
         return baseUri.replace(
-          path: '/bytes',
-          queryParameters: <String, String>{
-            'size': '${config.payloadSize}',
-            'seed': '$requestIndex',
-          },
+          path: '/bytes/$boundedSize',
+          queryParameters: <String, String>{'seed': '$requestIndex'},
         );
       case BenchmarkScenario.image:
         return baseUri.replace(
-          path: '/image',
+          path: '/image/png',
           queryParameters: <String, String>{'id': 'image-$requestIndex'},
         );
     }
@@ -153,15 +153,12 @@ final class NexaHttpBenchmarkTransport implements BenchmarkTransport {
     required Uri uri,
     required Duration timeout,
   }) async {
-    final request = RequestBuilder()
-      ..url(uri)
-      ..timeout(timeout)
-      ..get();
-
-    final response = await _client.newCall(request.build()).execute();
-    final bytes = response.body == null
-        ? const <int>[]
-        : await response.body!.bytes();
+    final response = await _client.send(
+      method: 'GET',
+      uri: uri,
+      timeout: timeout,
+    );
+    final bytes = await response.body.bytes();
 
     return BenchmarkFetchResult(
       statusCode: response.statusCode,
@@ -205,4 +202,61 @@ final class DartHttpClientBenchmarkTransport implements BenchmarkTransport {
   Future<void> close() async {
     _client.close(force: true);
   }
+}
+
+final class DioBenchmarkTransport implements BenchmarkTransport {
+  DioBenchmarkTransport({
+    Dio? dio,
+    this.label = 'Dio',
+  }) : _dio =
+           dio ??
+           Dio(
+             BaseOptions(
+               responseType: ResponseType.bytes,
+               validateStatus: (_) => true,
+             ),
+           );
+
+  final Dio _dio;
+
+  @override
+  final String label;
+
+  @override
+  Future<BenchmarkFetchResult> fetch({
+    required Uri uri,
+    required Duration timeout,
+  }) async {
+    final response = await _dio.getUri<List<int>>(
+      uri,
+      options: Options(
+        responseType: ResponseType.bytes,
+        receiveTimeout: timeout,
+        sendTimeout: timeout,
+        validateStatus: (_) => true,
+      ),
+    );
+    return BenchmarkFetchResult(
+      statusCode: response.statusCode ?? 0,
+      bytesReceived: response.data?.length ?? 0,
+    );
+  }
+
+  @override
+  Future<void> close() async {
+    _dio.close(force: true);
+  }
+}
+
+final class DioRustBenchmarkTransport extends DioBenchmarkTransport {
+  DioRustBenchmarkTransport({required NexaHttpClient client})
+    : super(
+        label: 'Dio (Rust)',
+        dio: Dio(
+          BaseOptions(
+            responseType: ResponseType.bytes,
+            validateStatus: (_) => true,
+          ),
+        )..httpClientAdapter = NexaDioHttpClientAdapter(client: client),
+      );
 }

@@ -45,7 +45,7 @@ void main() {
         },
       );
 
-      expect(commands, hasLength(3));
+      expect(commands, hasLength(1));
       expect(
         commands.every((command) => command.arguments.last.endsWith('.so')),
         isTrue,
@@ -154,6 +154,4 @@ void main() {
 
 const _androidArtifactPaths = <String>[
   '.dart_tool/nexa_http_native/workspace/debug/nexa_http-native-android-arm64-v8a.so',
-  '.dart_tool/nexa_http_native/workspace/debug/nexa_http-native-android-armeabi-v7a.so',
-  '.dart_tool/nexa_http_native/workspace/debug/nexa_http-native-android-x86_64.so',
 ];

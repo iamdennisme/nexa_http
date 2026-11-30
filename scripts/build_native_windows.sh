@@ -5,8 +5,7 @@ source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/build_native_common.
 
 parse_native_build_args "$@"
 validate_requested_targets x86_64-pc-windows-msvc
-PACKAGE_ROOT="${REPO_ROOT}/packages/nexa_http_native_windows"
-RUST_CRATE_DIR="${PACKAGE_ROOT}/native/nexa_http_native_windows_ffi"
+RUST_CRATE_DIR="${REPO_ROOT}/native/nexa_http_native_windows_ffi"
 CARGO_MANIFEST_PATH="${RUST_CRATE_DIR}/Cargo.toml"
 
 require_command cargo

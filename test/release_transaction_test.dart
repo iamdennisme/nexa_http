@@ -3,7 +3,7 @@ import 'dart:io';
 
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 
 import '../scripts/release/release_transaction.dart';
 import '../scripts/verification/command.dart';
@@ -100,7 +100,7 @@ void main() {
         final workspace = await _createWorkspaceVersions(
           '2.0.0',
           overrides: const <String, String>{
-            'nexa_http_native_windows': '2.0.1',
+            'nexa_http_dio': '2.0.1',
           },
         );
         addTearDown(() => workspace.delete(recursive: true));
@@ -191,7 +191,7 @@ void main() {
   });
 
   group('release candidate fragment', () {
-    test('builds every Android target in one release invocation', () async {
+    test('builds Linux target in one release invocation', () async {
       final root = await Directory.systemTemp.createTemp(
         'nexa_release_fragment_',
       );
@@ -200,7 +200,7 @@ void main() {
 
       final files = await buildReleaseCandidateFragment(
         workspaceRoot: root.path,
-        executionId: const VerificationExecutionId('android-linux'),
+        executionId: const VerificationExecutionId('linux-x64'),
         outputDirectory: p.join(root.path, 'fragment'),
         runCommand: (command) async {
           commands.add(command);
@@ -213,13 +213,13 @@ void main() {
       expect(commands.single.arguments, contains('release'));
       expect(
         commands.single.arguments.where((value) => value == '--target'),
-        hasLength(3),
+        hasLength(1),
       );
-      expect(files, hasLength(3));
+      expect(files, hasLength(1));
     });
 
     test(
-      'builds Apple with one invocation per canonical build script',
+      'builds Apple and Android with one invocation per canonical build script',
       () async {
         final root = await Directory.systemTemp.createTemp(
           'nexa_release_fragment_',
@@ -229,7 +229,7 @@ void main() {
 
         final files = await buildReleaseCandidateFragment(
           workspaceRoot: root.path,
-          executionId: const VerificationExecutionId('apple-macos'),
+          executionId: const VerificationExecutionId('apple-android-macos'),
           outputDirectory: p.join(root.path, 'fragment'),
           runCommand: (command) async {
             commands.add(command);
@@ -238,8 +238,8 @@ void main() {
           resolveBashExecutable: () async => '/bin/bash',
         );
 
-        expect(commands, hasLength(2));
-        expect(files, hasLength(5));
+        expect(commands, hasLength(3));
+        expect(files, hasLength(4));
       },
     );
 
@@ -306,7 +306,7 @@ void main() {
           repository: 'iamdennisme/nexa_http',
         );
 
-        expect(assembled.artifactDigests, hasLength(9));
+        expect(assembled.artifactDigests, hasLength(6));
         expect(assembled.digest, matches(RegExp(r'^[0-9a-f]{64}$')));
         expect(
           File(
@@ -868,15 +868,6 @@ final class _RecordingReleasePublicationGateway
   }
 }
 
-const _packageNames = <String>[
-  'nexa_http',
-  'nexa_http_native_internal',
-  'nexa_http_native_android',
-  'nexa_http_native_ios',
-  'nexa_http_native_macos',
-  'nexa_http_native_windows',
-];
-
 Future<Directory> _createWorkspaceVersions(
   String version, {
   Map<String, String> overrides = const <String, String>{},
@@ -891,10 +882,10 @@ Future<void> _writeWorkspaceVersions(
   String version, {
   Map<String, String> overrides = const <String, String>{},
 }) async {
-  for (final packageName in _packageNames) {
-    final packageDirectory = Directory(
-      p.join(root.path, 'packages', packageName),
-    );
+  for (final packageName in nexaHttpReleasePackageNames) {
+    final packageDirectory = packageName == 'nexa_http'
+        ? root
+        : Directory(p.join(root.path, 'packages', packageName));
     await packageDirectory.create(recursive: true);
     await File(p.join(packageDirectory.path, 'pubspec.yaml')).writeAsString(
       'name: $packageName\nversion: ${overrides[packageName] ?? version}\n',

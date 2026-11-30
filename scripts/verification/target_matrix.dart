@@ -1,6 +1,6 @@
 import 'dart:convert';
 
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 
 import 'model.dart';
 
@@ -17,31 +17,24 @@ final class IntegrationExecutionRow {
 }
 
 List<IntegrationExecutionRow> buildIntegrationExecutionRows() {
-  final targetsByExecution = <String, List<NexaHttpNativeTarget>>{};
-  final runnersByExecution = <String, String>{};
-  for (final target in nexaHttpSupportedNativeTargets) {
-    targetsByExecution
-        .putIfAbsent(
-          target.integrationExecutionId,
-          () => <NexaHttpNativeTarget>[],
-        )
-        .add(target);
-    final previousRunner = runnersByExecution[target.integrationExecutionId];
-    if (previousRunner != null && previousRunner != target.runner) {
-      throw StateError(
-        'Execution ${target.integrationExecutionId} maps to both '
-        '$previousRunner and ${target.runner}',
-      );
-    }
-    runnersByExecution[target.integrationExecutionId] = target.runner;
-  }
   final rows = <IntegrationExecutionRow>[
-    for (final entry in targetsByExecution.entries)
-      IntegrationExecutionRow(
-        executionId: VerificationExecutionId(entry.key),
-        runner: VerificationRunner(runnersByExecution[entry.key]!),
-        targets: List<NexaHttpNativeTarget>.unmodifiable(entry.value),
+    IntegrationExecutionRow(
+      executionId: const VerificationExecutionId('linux-x64'),
+      runner: const VerificationRunner('ubuntu-latest'),
+      targets: _targetsForOperatingSystems(const <String>{'linux'}),
+    ),
+    IntegrationExecutionRow(
+      executionId: const VerificationExecutionId('apple-android-macos'),
+      runner: const VerificationRunner('macos-14'),
+      targets: _targetsForOperatingSystems(
+        const <String>{'android', 'ios', 'macos'},
       ),
+    ),
+    IntegrationExecutionRow(
+      executionId: const VerificationExecutionId('windows-x64'),
+      runner: const VerificationRunner('windows-latest'),
+      targets: _targetsForOperatingSystems(const <String>{'windows'}),
+    ),
   ];
   validateIntegrationExecutionRows(rows);
   return rows;
@@ -61,44 +54,38 @@ String buildActionsMatrixJson(VerificationSuiteId suiteId) {
     });
   }
   if (suiteId == VerificationSuiteId.verifyIntegration) {
-    return jsonEncode(<String, Object?>{
-      'include': <Map<String, Object?>>[
-        for (final row in buildIntegrationExecutionRows())
-          <String, Object?>{
-            'suite': suiteId.value,
-            'execution_id': row.executionId.value,
-            'runner': row.runner.value,
-            'logical_targets': row.targets
-                .map(_targetKey)
-                .toList(growable: false),
-          },
-      ],
-    });
+    return _encodeRowsMatrix(suiteId, buildIntegrationExecutionRows());
   }
   if (suiteId == VerificationSuiteId.verifyReleaseCandidate) {
-    final rows = buildReleaseCandidateExecutionRows();
-    return jsonEncode(<String, Object?>{
-      'include': <Map<String, Object?>>[
-        for (final row in rows)
-          <String, Object?>{
-            'suite': suiteId.value,
-            'execution_id': row.executionId.value,
-            'runner': row.runner.value,
-            'logical_targets': row.targets
-                .map(_targetKey)
-                .toList(growable: false),
-          },
-      ],
-    });
+    return _encodeRowsMatrix(suiteId, buildReleaseCandidateExecutionRows());
   }
   throw StateError('Actions matrix is not implemented for suite $suiteId');
+}
+
+String _encodeRowsMatrix(
+  VerificationSuiteId suiteId,
+  List<IntegrationExecutionRow> rows,
+) {
+  return jsonEncode(<String, Object?>{
+    'include': <Map<String, Object?>>[
+      for (final row in rows)
+        <String, Object?>{
+          'suite': suiteId.value,
+          'execution_id': row.executionId.value,
+          'runner': row.runner.value,
+          'logical_targets': row.targets
+              .map(_targetKey)
+              .toList(growable: false),
+        },
+    ],
+  });
 }
 
 List<IntegrationExecutionRow> buildReleaseCandidateExecutionRows() {
   final rows = <IntegrationExecutionRow>[
     _platformCandidateRow(
       executionId: 'candidate-android',
-      runner: 'ubuntu-latest',
+      runner: 'macos-14',
       targetOS: 'android',
     ),
     _platformCandidateRow(
@@ -116,9 +103,20 @@ List<IntegrationExecutionRow> buildReleaseCandidateExecutionRows() {
       runner: 'windows-latest',
       targetOS: 'windows',
     ),
+    _platformCandidateRow(
+      executionId: 'candidate-linux',
+      runner: 'ubuntu-latest',
+      targetOS: 'linux',
+    ),
   ];
   validateIntegrationExecutionRows(rows);
   return rows;
+}
+
+List<NexaHttpNativeTarget> _targetsForOperatingSystems(Set<String> osSet) {
+  return nexaHttpSupportedNativeTargets
+      .where((target) => osSet.contains(target.targetOS))
+      .toList(growable: false);
 }
 
 IntegrationExecutionRow _platformCandidateRow({
@@ -129,9 +127,7 @@ IntegrationExecutionRow _platformCandidateRow({
   return IntegrationExecutionRow(
     executionId: VerificationExecutionId(executionId),
     runner: VerificationRunner(runner),
-    targets: nexaHttpSupportedNativeTargets
-        .where((target) => target.targetOS == targetOS)
-        .toList(growable: false),
+    targets: _targetsForOperatingSystems(<String>{targetOS}),
   );
 }
 

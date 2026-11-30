@@ -1,143 +1,76 @@
-# Verification playbook
+# Verification Playbook
 
-The repository has one verification authority: the Catalog behind
-`scripts/workspace_tools.dart`. GitHub Actions loads its matrices and invokes
-complete suites; it does not compose checks itself.
+`scripts/workspace_tools.dart` is the single entry point for the Verification Catalog across local development, CI (`.github/workflows/ci.yml`), and release verification (`.github/workflows/release-native-assets.yml`).
 
-## Toolchain
+All live integration suites and clean-host runtime smokes target `https://httpbin.org` by default (overridable via `--fixture-url <url>` or `NEXA_HTTP_TEST_BASE_URL=<url>`). There are zero local HTTP test servers in this repository.
 
-- Flutter 3.41.5 / Dart 3.11.3 through FVM locally
-- Rust stable
-- The platform toolchain and a real Flutter device for the selected execution
+## Suites & Commands
 
-## Discover the execution matrix
+### 1. Static Verification (`verify-static`)
+
+Runs Rust formatting, Clippy (`-D warnings`), Rust workspace tests (including live `httpbin.org` smoke tests), Dart/Flutter static analysis and tests across root `.`, `packages/nexa_http_dio`, and `app/demo`, root contract/live tests, and `ffigen` freshness verification:
 
 ```bash
-fvm dart pub get
-fvm dart run scripts/workspace_tools.dart matrix --suite verify-static
-fvm dart run scripts/workspace_tools.dart matrix --suite verify-integration
-fvm dart run scripts/workspace_tools.dart matrix --suite verify-release-candidate
+dart run scripts/workspace_tools.dart verify-static --execution static-linux
 ```
 
-Matrix stdout is JSON only. Diagnostics are written to stderr.
+### 2. Integration Verification (`verify-integration`)
 
-## Complete suites
+Builds native artifacts for each execution row, verifies exact 7-symbol public ABI exports, builds and tests `app/demo`, runs multi-scenario clean-host consumer runtime smokes against `https://httpbin.org`, and proves packaged native payload uniqueness and digest identity.
 
-Static verification:
+Canonical CI matrix (`dart run scripts/workspace_tools.dart matrix --suite verify-integration`):
+
+| Execution ID | Runner | Platforms / Targets | Runtime Proof |
+| --- | --- | --- | --- |
+| `linux-x64` | `ubuntu-latest` | `linux/x64` | `xvfb-run` Linux Flutter debug host |
+| `apple-android-macos` | `macos-14` | `android/arm64`, `ios/arm64` (device + sim), `macos/arm64` | Android `arm64-v8a` emulator (`google_apis`), iOS simulator, macOS host |
+| `windows-x64` | `windows-latest` | `windows/x64` | Windows Flutter debug host |
+
+Example local macOS run:
 
 ```bash
-fvm dart run scripts/workspace_tools.dart verify-static \
-  --execution static-linux \
-  --report-out reports/static-linux.json
-```
-
-Integration verification starts the official platform build once, then reuses
-that output for ABI, development-path, and clean-host proofs:
-
-```bash
-fvm dart run fixture_server/http_fixture_server.dart --port 8080
-fvm dart run scripts/workspace_tools.dart verify-integration \
-  --execution apple-macos \
-  --fixture-url http://127.0.0.1:8080/healthz \
-  --device ios=<simulator-udid> \
+dart run scripts/workspace_tools.dart verify-integration \
+  --execution apple-android-macos \
+  --device android=emulator-5554 \
+  --device ios=<IOS_SIMULATOR_UDID> \
   --device macos=macos \
-  --report-out reports/apple-macos.json
+  --report-out reports/apple-android-macos.json
 ```
 
-Android uses `http://127.0.0.1:8080/healthz`; the runtime runner establishes one
-`adb reverse tcp:8080 tcp:8080` route before starting the Activity. Windows uses
-`--device windows=windows`. Missing platform prerequisites fail the suite; they
-are never reported as skipped success.
+### 3. Release Candidate Verification (`verify-release-candidate`)
 
-Candidate verification consumes an already staged, immutable local candidate
-set. It does not build or copy a second candidate set:
+Consumes one immutable assembled candidate artifact (containing all 6 native binaries, `nexa_http_native_assets_manifest.json`, and `SHA256SUMS`) and verifies it across 5 independent blocking rows (`dart run scripts/workspace_tools.dart matrix --suite verify-release-candidate`):
 
-```bash
-fvm dart run scripts/workspace_tools.dart verify-release-candidate \
-  --execution candidate-macos \
-  --candidate-dir <staged-candidate-directory> \
-  --candidate-id <opaque-candidate-id> \
-  --candidate-digest <sha256> \
-  --sdk-ref <commit-or-sdk-ref> \
-  --fixture-url http://127.0.0.1:8080/healthz \
-  --device macos=macos \
-  --report-out reports/candidate-macos.json
-```
+| Execution ID | Runner | Platform |
+| --- | --- | --- |
+| `candidate-android` | `macos-14` | Android (`arm64-v8a` emulator) |
+| `candidate-ios` | `macos-14` | iOS (`arm64` simulator + device ABI) |
+| `candidate-macos` | `macos-14` | macOS (`arm64`) |
+| `candidate-windows` | `windows-latest` | Windows (`x64`) |
+| `candidate-linux` | `ubuntu-latest` | Linux (`x64` via `xvfb-run`) |
 
-Android, iOS, macOS, and Windows candidate rows are all blocking.
+### 4. Individual Diagnostics (`check`)
 
-## Aggregate coverage
-
-After all matrix rows have uploaded their reports, validate the exact union
-without rerunning checks:
+Run a single check with its dependencies:
 
 ```bash
-fvm dart run scripts/workspace_tools.dart verify-static \
-  --aggregate-reports reports/static
-fvm dart run scripts/workspace_tools.dart verify-integration \
-  --aggregate-reports reports/integration
-fvm dart run scripts/workspace_tools.dart verify-release-candidate \
-  --aggregate-reports reports/candidate
-```
-
-Duplicate, missing, failed, or drifted reports block aggregation.
-
-## Atomic diagnostics
-
-`check` runs the same Catalog definition and its dependencies, but it is not a
-gate conclusion:
-
-```bash
-fvm dart run scripts/workspace_tools.dart check native-abi \
-  --execution android-linux \
-  --fixture-url http://127.0.0.1:8080/healthz \
-  --device android=emulator-5554
-```
-
-Regression testing against an already published ref remains diagnostic-only:
-
-```bash
-fvm dart run scripts/workspace_tools.dart check released-consumer \
-  --execution windows-x64 \
+dart run scripts/workspace_tools.dart check rust-format --execution static-linux
+dart run scripts/workspace_tools.dart check rust-clippy --execution static-linux
+dart run scripts/workspace_tools.dart check generated-bindings-freshness --execution static-linux
+dart run scripts/workspace_tools.dart check released-consumer \
+  --execution linux-x64 \
   --repo-url https://github.com/iamdennisme/nexa_http.git \
-  --ref <real-release-tag> \
-  --fixture-url http://127.0.0.1:8080/healthz \
-  --device windows=windows
+  --ref v3.0.0 \
+  --device linux=linux
 ```
 
-## Immutable release transaction
+## Release Transaction Workflow
 
-`.github/workflows/release-native-assets.yml` is the only native release
-authority. It has two entry modes:
+`.github/workflows/release-native-assets.yml` enforces an immutable 6-job DAG:
 
-- `pull_request`: derives version from the six package pubspecs, fixes commit
-  identity to the PR head, runs the complete candidate transaction, and can
-  never run the publisher.
-- `workflow_dispatch`: requires `version`, a full 40-character `commit_sha`,
-  and `publish`. `publish=false` runs the complete rehearsal. `publish=true`
-  is the only publication authorization and is used only after release
-  readiness approval.
-
-The workflow projects both fragment and candidate matrices from the Catalog.
-Android, Apple, and Windows produce release-profile fragments once. The
-assembly job downloads those fragments directly into the final candidate
-directory, checks the exact nine canonical assets, generates the manifest and
-`SHA256SUMS` once, and uploads one immutable Actions artifact.
-
-Each platform gate downloads that artifact by exact artifact ID and reports
-the same identity:
-
-```text
-candidate:gha:<run-id>:<artifact-id>:<candidate-sha256>
-```
-
-The aggregate job rejects missing platform rows, incomplete runtime lifecycle
-proof, or any candidate identity drift. The publisher downloads the same
-artifact once, revalidates package version, commit, remote tag/release absence,
-manifest URLs, checksums, file coverage, and candidate digest, then uploads the
-original files. It performs no build, rename, copy, or metadata regeneration.
-
-Do not create a tag, draft release, prerelease, alternate workflow, or release
-script as a substitute. A failed transaction leaves only private Actions
-artifacts. If publication fails after this transaction creates public state,
-the publisher removes only that transaction's Release and tag.
+1. `transaction-input`: Authorizes dispatch commit on the default branch (or PR head for rehearsal) and validates version parity across root `nexa_http` and `packages/nexa_http_dio`.
+2. `build-fragment`: Builds release native binaries per execution row via `scripts/release_transaction.dart build-fragment`.
+3. `assemble-candidate`: Merges all 6 binaries, generates `nexa_http_native_assets_manifest.json` and `SHA256SUMS` once, computes `candidate_digest`, and uploads one immutable candidate artifact.
+4. `verify-candidate`: Downloads that exact candidate artifact by ID on all 5 blocking platform rows and runs `verify-release-candidate`.
+5. `aggregate-candidate`: Report-only gate validating all 5 v2 coverage reports share identical `candidate_id` and `candidate_digest`.
+6. `publisher`: Sole job with `contents: write`. Runs only on `workflow_dispatch` with `publish: true` after `aggregate-candidate` succeeds, re-verifies the candidate without mutating it, creates tag + GitHub Release + uploads exact files, verifies remote digests, and performs compensating cleanup on partial failure.

@@ -1,4 +1,4 @@
-use crate::api::error::NativeHttpError;
+use crate::api::error::NativeError;
 use crate::api::ffi_types::{NexaHttpBinaryResult, NexaHttpHeaderEntry};
 use crate::api::request::NativeHttpHeader;
 use crate::api::response::NativeHttpRawResponse;
@@ -34,7 +34,7 @@ pub(crate) fn build_binary_success_result(response: NativeHttpRawResponse) -> Ne
     result
 }
 
-pub(crate) fn build_binary_error_result(error: NativeHttpError) -> NexaHttpBinaryResult {
+pub(crate) fn build_binary_error_result(error: NativeError) -> NexaHttpBinaryResult {
     let error_json = match serde_json::to_string(&error)
         .ok()
         .and_then(|json| CString::new(json).ok())
@@ -87,7 +87,7 @@ pub(crate) unsafe fn free_binary_result(value: *mut NexaHttpBinaryResult) {
 
 fn build_header_entries_buffer(
     headers: Vec<NativeHttpHeader>,
-) -> Result<(*mut NexaHttpHeaderEntry, usize), Box<NativeHttpError>> {
+) -> Result<(*mut NexaHttpHeaderEntry, usize), Box<NativeError>> {
     if headers.is_empty() {
         return Ok((null_mut(), 0));
     }
@@ -95,24 +95,16 @@ fn build_header_entries_buffer(
     let mut entries = Vec::<NexaHttpHeaderEntry>::with_capacity(headers.len());
     for header in headers {
         let name = CString::new(header.name).map_err(|_| {
-            Box::new(NativeHttpError {
-                code: "serialization".to_string(),
-                message: "Failed to encode response header name.".to_string(),
-                status_code: None,
-                is_timeout: false,
-                uri: None,
-                details: None,
-            })
+            Box::new(NativeError::new(
+                "serialization",
+                "Failed to encode response header name.",
+            ))
         })?;
         let value = CString::new(header.value).map_err(|_| {
-            Box::new(NativeHttpError {
-                code: "serialization".to_string(),
-                message: "Failed to encode response header value.".to_string(),
-                status_code: None,
-                is_timeout: false,
-                uri: None,
-                details: None,
-            })
+            Box::new(NativeError::new(
+                "serialization",
+                "Failed to encode response header value.",
+            ))
         })?;
         let entry = NexaHttpHeaderEntry {
             name_len: name.as_bytes().len(),
@@ -129,21 +121,15 @@ fn build_header_entries_buffer(
     Ok((ptr, len))
 }
 
-fn build_string_buffer(
-    value: Option<String>,
-) -> Result<(*mut c_char, usize), Box<NativeHttpError>> {
+fn build_string_buffer(value: Option<String>) -> Result<(*mut c_char, usize), Box<NativeError>> {
     let Some(value) = value else {
         return Ok((null_mut(), 0));
     };
     let value = CString::new(value).map_err(|_| {
-        Box::new(NativeHttpError {
-            code: "serialization".to_string(),
-            message: "Failed to encode final URL.".to_string(),
-            status_code: None,
-            is_timeout: false,
-            uri: None,
-            details: None,
-        })
+        Box::new(NativeError::new(
+            "serialization",
+            "Failed to encode final URL.",
+        ))
     })?;
     let length = value.as_bytes().len();
     Ok((value.into_raw(), length))
@@ -218,14 +204,9 @@ mod tests {
 
     #[test]
     fn error_result_uses_the_same_free_path() {
-        let result = build_binary_error_result(NativeHttpError {
-            code: "network".to_string(),
-            message: "connection refused".to_string(),
-            status_code: None,
-            is_timeout: false,
-            uri: Some("https://example.com".to_string()),
-            details: None,
-        });
+        let result = build_binary_error_result(
+            NativeError::new("network", "connection refused").with_uri("https://example.com"),
+        );
 
         assert_eq!(result.is_success, 0);
         let error_json = unsafe { CStr::from_ptr(result.error_json) }

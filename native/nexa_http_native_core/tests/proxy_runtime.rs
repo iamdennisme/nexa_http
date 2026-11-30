@@ -248,8 +248,6 @@ impl TestClientConfigArgs {
     fn new() -> Self {
         Self {
             args: nexa_http_native_core::api::ffi::NexaHttpClientConfigArgs {
-                default_headers_ptr: std::ptr::null(),
-                default_headers_len: 0,
                 user_agent_ptr: std::ptr::null(),
                 user_agent_len: 0,
                 timeout_ms: 0,

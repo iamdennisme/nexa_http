@@ -1,19 +1,18 @@
-# nexa_http Context Map
+# Context Map
 
-`nexa_http` 使用多个领域上下文维护统一语言。上下文描述领域概念，不替代两层项目架构、ADR 或实现 spec。
+Bounded contexts in `nexa_http` (`v3.0.0`) and their explicit seams.
 
-## Contexts
+```mermaid
+flowchart LR
+  Caller["Dart / Flutter App or Dio"] --> TransportApi["transport-api\n(lib/nexa_http.dart,\npackages/nexa_http_dio)"]
+  TransportApi --> NativeTransport["native-transport\n(lib/src/transport,\nnative/nexa_http_native_core)"]
+  NativeTransport --> PlatformCap["platform-capability\n(native/nexa_http_native_*_ffi,\napple_proxy)"]
+  ArtifactInt["artifact-integration\n(hook/build.dart,\nscripts/verification, scripts/release)"] -. "materializes & verifies\n6 target binaries" .-> NativeTransport
+```
 
-- [HTTP API](./docs/contexts/http-api/CONTEXT.md) — 宿主 App 创建和执行 HTTP 操作时使用的公开语言。
-- [Native Transport](./docs/contexts/native-transport/CONTEXT.md) — Dart 与 native runtime 之间的执行、取消、回调和所有权语言。
-- [Platform Capability](./docs/contexts/platform-capability/CONTEXT.md) — 平台网络能力、proxy state 和刷新语义。
-- [Artifact Integration](./docs/contexts/artifact-integration/CONTEXT.md) — 目标选择、Native Asset 交付、carrier 和发布门禁语言。
-
-## Relationships
-
-- **HTTP API → Native Transport**：一个 `Call` 通过 Native Transport 执行；transport 细节不进入公开 HTTP 语言。
-- **Native Transport → Platform Capability**：Native Transport 消费当前 `Platform Runtime State`，但不拥有平台能力发现。
-- **Artifact Integration → Native Transport**：Artifact Integration 交付包含 `Uniform C ABI` 的唯一 `Native Asset`，供 Native Transport 使用。
-- **Artifact Integration → HTTP API**：Artifact Integration 对宿主 runtime 代码保持隐藏；宿主只声明 SDK/carrier 依赖并使用 HTTP API。
-
-架构决定记录在 [`docs/adr/`](./docs/adr/)，实现与验证契约记录在 [`.trellis/spec/`](./.trellis/spec/)。[架构索引](./docs/architecture.md) 说明它们的权威顺序、取代规则和 review provenance。
+| Context | Code Roots | Responsibility | Reference |
+| --- | --- | --- | --- |
+| `transport-api` | `lib/nexa_http.dart`, `lib/src/api/`, `packages/nexa_http_dio/` | Minimal Pure Dart transport contract (`NexaHttpClient`, `NexaHttpResponse`, `ResponseBody`, `NexaHttpException`) and optional Dio `HttpClientAdapter`. | [CONTEXT.md](docs/contexts/transport-api/CONTEXT.md) |
+| `native-transport` | `lib/src/transport/`, `lib/src/native/nexa_http_native_ffi.dart`, `native/nexa_http_native_core/` | Uniform C ABI, Tokio + `reqwest` async execution, cancellation linearization, error decoding, and response body ownership. | [CONTEXT.md](docs/contexts/native-transport/CONTEXT.md) |
+| `platform-capability` | `native/nexa_http_native_{android,ios,macos,windows,linux}_ffi/`, `native/nexa_http_native_apple_proxy/` | Platform FFI cdylib exports and OS-native proxy discovery (`ProxySource`). | [CONTEXT.md](docs/contexts/platform-capability/CONTEXT.md) |
+| `artifact-integration` | `hook/build.dart`, `lib/src/native/`, `scripts/`, `.github/workflows/` | 5-platform / 6-target matrix, Native Assets materialization, ABI/uniqueness verification, Verification Catalog, and immutable release transaction. | [CONTEXT.md](docs/contexts/artifact-integration/CONTEXT.md) |

@@ -1,4 +1,4 @@
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 import 'package:path/path.dart' as p;
 
 import 'model.dart';
@@ -575,6 +575,7 @@ void _verifyAggregateNativeProofCoverage({
     'ios',
     'macos',
     'windows',
+    'linux',
   };
   if (aggregateRuntimePlatforms.length != canonicalRuntimePlatforms.length ||
       !aggregateRuntimePlatforms.containsAll(canonicalRuntimePlatforms)) {

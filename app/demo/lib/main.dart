@@ -2,17 +2,18 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
-import 'package:flutter/cupertino.dart';
+import 'package:cupertino_ui/cupertino_ui.dart';
 import 'package:nexa_http/nexa_http.dart';
-import 'package:path/path.dart' as p;
 
 import 'src/benchmark/benchmark_models.dart';
 import 'src/benchmark/benchmark_page.dart';
-import 'src/playground/http_playground_page.dart';
+import 'src/functional/functional_page.dart';
+import 'src/functional/functional_scenarios.dart';
+import 'src/ui/demo_theme.dart';
 
 const String _exampleBaseUrl = String.fromEnvironment(
   'NEXA_HTTP_DEMO_BASE_URL',
-  defaultValue: 'http://127.0.0.1:8080',
+  defaultValue: 'https://httpbin.org',
 );
 const String _benchmarkScenario = String.fromEnvironment(
   'NEXA_HTTP_DEMO_BENCHMARK_SCENARIO',
@@ -20,23 +21,23 @@ const String _benchmarkScenario = String.fromEnvironment(
 );
 const int _benchmarkConcurrency = int.fromEnvironment(
   'NEXA_HTTP_DEMO_BENCHMARK_CONCURRENCY',
-  defaultValue: 8,
+  defaultValue: 4,
 );
 const int _benchmarkTotalRequests = int.fromEnvironment(
   'NEXA_HTTP_DEMO_BENCHMARK_TOTAL_REQUESTS',
-  defaultValue: 48,
+  defaultValue: 12,
 );
 const int _benchmarkPayloadSize = int.fromEnvironment(
   'NEXA_HTTP_DEMO_BENCHMARK_PAYLOAD_SIZE',
-  defaultValue: 65536,
+  defaultValue: 32768,
 );
 const int _benchmarkWarmupRequests = int.fromEnvironment(
   'NEXA_HTTP_DEMO_BENCHMARK_WARMUP_REQUESTS',
-  defaultValue: 4,
+  defaultValue: 2,
 );
 const int _benchmarkTimeoutMillis = int.fromEnvironment(
   'NEXA_HTTP_DEMO_BENCHMARK_TIMEOUT_MS',
-  defaultValue: 10000,
+  defaultValue: 15000,
 );
 const bool _autoRunBenchmark = bool.fromEnvironment(
   'NEXA_HTTP_DEMO_AUTO_RUN_BENCHMARK',
@@ -54,15 +55,11 @@ const String _benchmarkOutputPath = String.fromEnvironment(
 typedef NexaHttpDemoClientFactory = NexaHttpClient Function();
 
 void main() {
-  final contractPath = _resolvedMacosNativeContractPath();
-  if (contractPath != null) {
-    stdout.writeln('NEXA_HTTP_MACOS_CONTRACT_PATH=$contractPath');
-  }
   runApp(
     NexaHttpDemoApp(
       initialSection: _autoRunBenchmark
-          ? ExampleDemoSection.benchmark
-          : ExampleDemoSection.playground,
+          ? ExampleDemoSection.performance
+          : ExampleDemoSection.functional,
       autoRunBenchmark: _autoRunBenchmark,
       onBenchmarkComplete: _handleBenchmarkComplete,
       onBenchmarkError: _handleBenchmarkError,
@@ -70,13 +67,16 @@ void main() {
   );
 }
 
+enum ExampleDemoSection { functional, performance }
+
 class NexaHttpDemoApp extends StatelessWidget {
   const NexaHttpDemoApp({
     super.key,
     this.createClient,
-    this.initialSection = ExampleDemoSection.playground,
+    this.initialSection = ExampleDemoSection.functional,
     this.initialBenchmarkConfig,
     this.autoRunBenchmark = false,
+    this.executeScenario,
     this.executeBenchmark,
     this.onBenchmarkComplete,
     this.onBenchmarkError,
@@ -86,6 +86,7 @@ class NexaHttpDemoApp extends StatelessWidget {
   final ExampleDemoSection initialSection;
   final BenchmarkConfig? initialBenchmarkConfig;
   final bool autoRunBenchmark;
+  final FunctionalScenarioExecutor? executeScenario;
   final BenchmarkExecutionCallback? executeBenchmark;
   final BenchmarkCompleteCallback? onBenchmarkComplete;
   final BenchmarkErrorCallback? onBenchmarkError;
@@ -96,14 +97,15 @@ class NexaHttpDemoApp extends StatelessWidget {
       debugShowCheckedModeBanner: false,
       theme: const CupertinoThemeData(
         brightness: Brightness.light,
-        primaryColor: Color(0xFF105DFB),
-        scaffoldBackgroundColor: Color(0xFFF4F6FB),
+        primaryColor: DemoColors.accent,
+        scaffoldBackgroundColor: DemoColors.canvas,
       ),
       home: NexaHttpDemoPage(
         createClient: createClient,
         initialSection: initialSection,
         initialBenchmarkConfig: initialBenchmarkConfig,
         autoRunBenchmark: autoRunBenchmark,
+        executeScenario: executeScenario,
         executeBenchmark: executeBenchmark,
         onBenchmarkComplete: onBenchmarkComplete,
         onBenchmarkError: onBenchmarkError,
@@ -116,9 +118,10 @@ class NexaHttpDemoPage extends StatefulWidget {
   const NexaHttpDemoPage({
     super.key,
     this.createClient,
-    this.initialSection = ExampleDemoSection.playground,
+    this.initialSection = ExampleDemoSection.functional,
     this.initialBenchmarkConfig,
     this.autoRunBenchmark = false,
+    this.executeScenario,
     this.executeBenchmark,
     this.onBenchmarkComplete,
     this.onBenchmarkError,
@@ -128,6 +131,7 @@ class NexaHttpDemoPage extends StatefulWidget {
   final ExampleDemoSection initialSection;
   final BenchmarkConfig? initialBenchmarkConfig;
   final bool autoRunBenchmark;
+  final FunctionalScenarioExecutor? executeScenario;
   final BenchmarkExecutionCallback? executeBenchmark;
   final BenchmarkCompleteCallback? onBenchmarkComplete;
   final BenchmarkErrorCallback? onBenchmarkError;
@@ -138,105 +142,187 @@ class NexaHttpDemoPage extends StatefulWidget {
 
 class _NexaHttpDemoPageState extends State<NexaHttpDemoPage> {
   late ExampleDemoSection _section;
-  NexaHttpClient? _playgroundClient;
-  Object? _clientCreationError;
+  late final TextEditingController _baseUrlController;
+  String _baseUrl = _exampleBaseUrl;
 
   @override
   void initState() {
     super.initState();
     _section = widget.initialSection;
-    try {
-      _playgroundClient =
-          widget.createClient?.call() ??
-          NexaHttpClientBuilder()
-              .callTimeout(const Duration(seconds: 15))
-              .userAgent('nexa_http_demo/playground')
-              .build();
-    } catch (error) {
-      _clientCreationError = error;
-    }
+    _baseUrl = widget.initialBenchmarkConfig?.baseUrl ?? _exampleBaseUrl;
+    _baseUrlController = TextEditingController(text: _baseUrl);
   }
 
   @override
   void dispose() {
-    final client = _playgroundClient;
-    if (client != null) {
-      unawaited(client.close());
-    }
+    _baseUrlController.dispose();
     super.dispose();
+  }
+
+  BenchmarkConfig get _benchmarkConfig {
+    final override = widget.initialBenchmarkConfig;
+    if (override != null) {
+      return BenchmarkConfig(
+        baseUrl: _baseUrl,
+        scenario: override.scenario,
+        concurrency: override.concurrency,
+        totalRequests: override.totalRequests,
+        payloadSize: override.payloadSize,
+        warmupRequests: override.warmupRequests,
+        timeoutMillis: override.timeoutMillis,
+        pair: override.pair,
+      );
+    }
+    return BenchmarkConfig(
+      baseUrl: _baseUrl,
+      scenario: _benchmarkScenario == 'image'
+          ? BenchmarkScenario.image
+          : BenchmarkScenario.bytes,
+      concurrency: _benchmarkConcurrency,
+      totalRequests: _benchmarkTotalRequests,
+      payloadSize: _benchmarkPayloadSize,
+      warmupRequests: _benchmarkWarmupRequests,
+      timeoutMillis: _benchmarkTimeoutMillis,
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final benchmarkDefaults =
-        widget.initialBenchmarkConfig ??
-        BenchmarkConfig(
-          baseUrl: _exampleBaseUrl,
-          scenario: _benchmarkScenario == 'image'
-              ? BenchmarkScenario.image
-              : BenchmarkScenario.bytes,
-          concurrency: _benchmarkConcurrency,
-          totalRequests: _benchmarkTotalRequests,
-          payloadSize: _benchmarkPayloadSize,
-          warmupRequests: _benchmarkWarmupRequests,
-          timeoutMillis: _benchmarkTimeoutMillis,
-        );
-
     return CupertinoPageScaffold(
-      navigationBar: const CupertinoNavigationBar(
-        middle: Text('nexa_http Demo'),
-      ),
+      backgroundColor: DemoColors.canvas,
       child: SafeArea(
-        child: ListView(
-          padding: const EdgeInsets.fromLTRB(20, 20, 20, 28),
+        child: Column(
           children: <Widget>[
-            const _HeroCard(),
-            const SizedBox(height: 18),
-            CupertinoSlidingSegmentedControl<ExampleDemoSection>(
-              groupValue: _section,
-              children: const <ExampleDemoSection, Widget>{
-                ExampleDemoSection.playground: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Text('HTTP Playground'),
-                ),
-                ExampleDemoSection.benchmark: Padding(
-                  padding: EdgeInsets.symmetric(horizontal: 14, vertical: 10),
-                  child: Text('Benchmark'),
-                ),
-              },
-              onValueChanged: (value) {
-                if (value == null) {
-                  return;
-                }
-                setState(() {
-                  _section = value;
-                });
-              },
-            ),
-            const SizedBox(height: 18),
-            if (_section == ExampleDemoSection.playground)
-              HttpPlaygroundPage(
-                client: _playgroundClient,
-                clientCreationError: _clientCreationError,
-                initialUrl: '$_exampleBaseUrl/get?source=playground',
-              )
-            else
-              BenchmarkPage(
-                createClient: widget.createClient,
-                initialConfig: benchmarkDefaults,
-                autoRun: widget.autoRunBenchmark,
-                executeBenchmark: widget.executeBenchmark,
-                onBenchmarkComplete: widget.onBenchmarkComplete,
-                onBenchmarkError: widget.onBenchmarkError,
+            _buildTopBar(),
+            Expanded(
+              child: Padding(
+                padding: const EdgeInsets.all(14),
+                child: _section == ExampleDemoSection.functional
+                    ? FunctionalPage(
+                        baseUrl: _baseUrl,
+                        createClient: widget.createClient,
+                        executeScenario: widget.executeScenario,
+                      )
+                    : BenchmarkPage(
+                        key: ValueKey<String>(_baseUrl),
+                        createClient: widget.createClient,
+                        initialConfig: _benchmarkConfig,
+                        autoRun: widget.autoRunBenchmark,
+                        executeBenchmark: widget.executeBenchmark,
+                        onBenchmarkComplete: widget.onBenchmarkComplete,
+                        onBenchmarkError: widget.onBenchmarkError,
+                      ),
               ),
+            ),
           ],
         ),
       ),
     );
   }
-}
 
-enum ExampleDemoSection { playground, benchmark }
+  Widget _buildTopBar() {
+    return DecoratedBox(
+      decoration: const BoxDecoration(
+        color: DemoColors.surface,
+        border: Border(bottom: BorderSide(color: DemoColors.border)),
+      ),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 10),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final compact = constraints.maxWidth < 680;
+            return Row(
+              children: <Widget>[
+                const Text(
+                  'nexa_http',
+                  style: TextStyle(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w700,
+                    color: DemoColors.ink,
+                    letterSpacing: -0.3,
+                  ),
+                ),
+                const SizedBox(width: 6),
+                const DemoPill(
+                  label: 'v3',
+                  foreground: DemoColors.secondary,
+                  background: DemoColors.subtleSurface,
+                ),
+                const Spacer(),
+                CupertinoSlidingSegmentedControl<ExampleDemoSection>(
+                  groupValue: _section,
+                  children: const <ExampleDemoSection, Widget>{
+                    ExampleDemoSection.functional: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 5,
+                      ),
+                      child: Text(
+                        'Functional',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    ExampleDemoSection.performance: Padding(
+                      padding: EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 5,
+                      ),
+                      child: Text(
+                        'Performance',
+                        style: TextStyle(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  },
+                  onValueChanged: (value) {
+                    if (value != null) {
+                      setState(() => _section = value);
+                    }
+                  },
+                ),
+                const Spacer(),
+                if (!compact)
+                  SizedBox(
+                    width: 210,
+                    child: CupertinoTextField(
+                      controller: _baseUrlController,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 6,
+                      ),
+                      style: const TextStyle(
+                        fontSize: 12,
+                        fontFamily: '.SF Mono',
+                        color: DemoColors.secondary,
+                      ),
+                      decoration: BoxDecoration(
+                        color: DemoColors.subtleSurface,
+                        borderRadius: BorderRadius.circular(8),
+                        border: Border.all(color: DemoColors.border),
+                      ),
+                      autocorrect: false,
+                      enableSuggestions: false,
+                      onSubmitted: (value) {
+                        final trimmed = value.trim();
+                        if (trimmed.isNotEmpty) {
+                          setState(() => _baseUrl = trimmed);
+                        }
+                      },
+                    ),
+                  ),
+              ],
+            );
+          },
+        ),
+      ),
+    );
+  }
+}
 
 void _handleBenchmarkComplete(
   BenchmarkConfig config,
@@ -283,31 +369,6 @@ void _writeBenchmarkPayload(String payload) {
   outputFile.writeAsStringSync(payload);
 }
 
-String? _resolvedMacosNativeContractPath() {
-  final explicit = Platform.environment['NEXA_HTTP_NATIVE_MACOS_CONTRACT_PATH'];
-  if (explicit != null && explicit.trim().isNotEmpty) {
-    return explicit.trim();
-  }
-  if (!Platform.isMacOS) {
-    return null;
-  }
-  return p.normalize(
-    p.join(
-      File(Platform.resolvedExecutable).parent.path,
-      '..',
-      'Frameworks',
-      'nexa_http_native_macos.framework',
-      'Versions',
-      'A',
-      'Resources',
-      'nexa_http_native.bundle',
-      'Contents',
-      'Resources',
-      'libnexa_http_native.dylib',
-    ),
-  );
-}
-
 Map<String, Object?> buildBenchmarkSuccessPayload({
   required BenchmarkConfig config,
   required BenchmarkMetrics dartMetrics,
@@ -323,6 +384,7 @@ Map<String, Object?> buildBenchmarkSuccessPayload({
     'status': 'success',
     'config': <String, Object?>{
       'baseUrl': config.baseUrl,
+      'pair': config.pair.name,
       'scenario': config.scenario.name,
       'concurrency': config.concurrency,
       'totalRequests': config.totalRequests,
@@ -388,63 +450,4 @@ double _percentDelta({
   }
   final raw = (candidate - baseline) / baseline * 100;
   return lowerIsBetter ? -raw : raw;
-}
-
-class _HeroCard extends StatelessWidget {
-  const _HeroCard();
-
-  @override
-  Widget build(BuildContext context) {
-    final textTheme = CupertinoTheme.of(context).textTheme;
-
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(24),
-        gradient: const LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            Color(0xFF0F172A),
-            Color(0xFF17336A),
-            Color(0xFF2E6BFF),
-          ],
-        ),
-        boxShadow: const <BoxShadow>[
-          BoxShadow(
-            color: Color(0x22105DFB),
-            blurRadius: 26,
-            offset: Offset(0, 16),
-          ),
-        ],
-      ),
-      child: Padding(
-        padding: const EdgeInsets.all(24),
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: <Widget>[
-            Text(
-              'Public API first, transport second.',
-              style: textTheme.navLargeTitleTextStyle.copyWith(
-                color: CupertinoColors.white,
-                fontSize: 28,
-                fontWeight: FontWeight.w700,
-                letterSpacing: -0.6,
-              ),
-            ),
-            const SizedBox(height: 10),
-            Text(
-              'Use the playground to send real requests with the OkHttp-style '
-              'API. Use the benchmark page to compare nexa_http with Dart '
-              'HttpClient under the same concurrent workload.',
-              style: textTheme.textStyle.copyWith(
-                color: const Color(0xFFD7E4FF),
-                fontSize: 15,
-                height: 1.4,
-              ),
-            ),
-          ],
-        ),
-      ),
-    );
-  }
 }

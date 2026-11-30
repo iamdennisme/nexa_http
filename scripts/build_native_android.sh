@@ -4,10 +4,9 @@ set -euo pipefail
 source "$(cd -- "$(dirname -- "${BASH_SOURCE[0]}")" && pwd)/build_native_common.sh"
 
 parse_native_build_args "$@"
-validate_requested_targets aarch64-linux-android armv7-linux-androideabi x86_64-linux-android
+validate_requested_targets aarch64-linux-android
 ANDROID_API_LEVEL="${ANDROID_API_LEVEL:-21}"
-PACKAGE_ROOT="${REPO_ROOT}/packages/nexa_http_native_android"
-RUST_CRATE_DIR="${PACKAGE_ROOT}/native/nexa_http_native_android_ffi"
+RUST_CRATE_DIR="${REPO_ROOT}/native/nexa_http_native_android_ffi"
 CARGO_MANIFEST_PATH="${RUST_CRATE_DIR}/Cargo.toml"
 
 require_command cargo
@@ -72,8 +71,6 @@ ensure_rust_targets "${TARGETS[@]}"
 for triple in "${TARGETS[@]}"; do
   case "${triple}" in
     aarch64-linux-android) abi='arm64-v8a'; linker_prefix='aarch64-linux-android'; output_name='nexa_http-native-android-arm64-v8a.so' ;;
-    armv7-linux-androideabi) abi='armeabi-v7a'; linker_prefix='armv7a-linux-androideabi'; output_name='nexa_http-native-android-armeabi-v7a.so' ;;
-    x86_64-linux-android) abi='x86_64'; linker_prefix='x86_64-linux-android'; output_name='nexa_http-native-android-x86_64.so' ;;
   esac
   linker="${ndk_prebuilt_dir}/bin/${linker_prefix}${ANDROID_API_LEVEL}-clang"
   [[ -x "${linker}" ]] || die "Missing linker: ${linker}"

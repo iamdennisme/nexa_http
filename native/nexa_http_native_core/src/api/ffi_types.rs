@@ -12,8 +12,6 @@ pub struct NexaHttpHeaderEntry {
 
 #[repr(C)]
 pub struct NexaHttpClientConfigArgs {
-    pub default_headers_ptr: *const NexaHttpHeaderEntry,
-    pub default_headers_len: usize,
     pub user_agent_ptr: *const c_char,
     pub user_agent_len: usize,
     pub timeout_ms: u64,

@@ -1,6 +1,6 @@
 import 'dart:io';
 
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 import 'package:path/path.dart' as p;
 
 import 'native_abi_contract.dart';
@@ -73,7 +73,7 @@ Future<VerifiedNativePayload> verifyUniqueNexaHttpNativePayload({
 bool _isNativeLibrary(String path, String platform) {
   final extension = p.extension(path).toLowerCase();
   return switch (platform) {
-    'android' => extension == '.so',
+    'android' || 'linux' => extension == '.so',
     'ios' || 'macos' => extension == '.dylib' || _isFrameworkExecutable(path),
     'windows' => extension == '.dll',
     _ => throw StateError('Unsupported payload platform: $platform'),

@@ -117,23 +117,23 @@ mod tests {
 
     #[test]
     fn network_errors_preserve_the_reqwest_source_chain() {
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").expect("bind test port");
-        let address = listener.local_addr().expect("test port address");
-        drop(listener);
-        let url = format!("http://{address}/healthz");
-        let client = reqwest::Client::builder()
-            .no_proxy()
-            .build()
-            .expect("test client");
+        let url = "http://127.0.0.1:1/healthz";
         let error = tokio::runtime::Runtime::new()
             .expect("test runtime")
-            .block_on(client.get(&url).send())
-            .expect_err("closed test port should reject the request");
+            .block_on(async {
+                let client = reqwest::Client::builder()
+                    .no_proxy()
+                    .timeout(Duration::from_secs(2))
+                    .build()
+                    .expect("test client");
+                client.get(url).send().await
+            })
+            .expect_err("unreachable port should reject the request");
 
-        let mapped = map_reqwest_error(error, &url);
+        let mapped = map_reqwest_error(error, url);
 
         assert_eq!(mapped.code, "network");
-        assert_eq!(mapped.uri.as_deref(), Some(url.as_str()));
+        assert_eq!(mapped.uri.as_deref(), Some(url));
         assert!(
             mapped
                 .details

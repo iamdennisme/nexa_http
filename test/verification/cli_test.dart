@@ -1,7 +1,7 @@
 import 'dart:io';
 import 'dart:convert';
 
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
@@ -111,7 +111,7 @@ void main() {
     );
 
     expect(exitCode, 0);
-    expect(commands, hasLength(10));
+    expect(commands, hasLength(6));
   });
 
   test('suite execution writes a machine-readable coverage report', () async {
@@ -235,11 +235,11 @@ void main() {
         const <String>[
           'verify-integration',
           '--execution',
-          'android-linux',
+          'linux-x64',
           '--fixture-url',
-          'http://127.0.0.1:8080/healthz',
+          'https://httpbin.org',
           '--device',
-          'android=emulator-id',
+          'linux=linux',
         ],
         workspaceRoot: workspace.path,
         runCommand: (command) async {
@@ -259,7 +259,7 @@ void main() {
 
       expect(exitCode, 0);
       expect(commands, hasLength(1));
-      expect(abiIdentities.single, hasLength(3));
+      expect(abiIdentities.single, hasLength(1));
       expect(developmentExecutions, hasLength(1));
       expect(externalExecutions, hasLength(1));
     },
@@ -270,7 +270,7 @@ void main() {
       'nexa_http_integration_report_',
     );
     addTearDown(() async => temp.delete(recursive: true));
-    final reportFile = File('${temp.path}/android-linux.json');
+    final reportFile = File('${temp.path}/linux-x64.json');
     final workspace = Directory('${temp.path}/workspace');
     await workspace.create();
 
@@ -278,11 +278,11 @@ void main() {
       <String>[
         'verify-integration',
         '--execution',
-        'android-linux',
+        'linux-x64',
         '--fixture-url',
-        'http://127.0.0.1:8080/healthz',
+        'https://httpbin.org',
         '--device',
-        'android=emulator-id',
+        'linux=linux',
         '--report-out',
         reportFile.path,
       ],
@@ -317,11 +317,11 @@ void main() {
         'check',
         'native-abi',
         '--execution',
-        'android-linux',
+        'linux-x64',
         '--fixture-url',
-        'http://127.0.0.1:8080/healthz',
+        'https://httpbin.org',
         '--device',
-        'android=emulator-id',
+        'linux=linux',
       ],
       workspaceRoot: workspace.path,
       runCommand: (command) async {
@@ -335,7 +335,7 @@ void main() {
 
     expect(exitCode, 0);
     expect(commands, hasLength(1));
-    expect(abiIdentities.single, hasLength(3));
+    expect(abiIdentities.single, hasLength(1));
   });
 
   test(
@@ -346,8 +346,8 @@ void main() {
       );
       addTearDown(() async => reportDirectory.delete(recursive: true));
       for (final executionId in <String>[
-        'android-linux',
-        'apple-macos',
+        'linux-x64',
+        'apple-android-macos',
         'windows-x64',
       ]) {
         await File('${reportDirectory.path}/$executionId.json').writeAsString(
@@ -384,18 +384,21 @@ void main() {
   test('parses explicit integration fixture and device inputs', () {
     final input = parseIntegrationCliInput(const <String>[
       '--execution',
-      'apple-macos',
+      'apple-android-macos',
       '--fixture-url',
-      'http://127.0.0.1:8080/healthz',
+      'https://httpbin.org',
+      '--device',
+      'android=emulator-5554',
       '--device',
       'ios=simulator-id',
       '--device',
       'macos=macos-id',
     ]);
 
-    expect(input.executionId.value, 'apple-macos');
-    expect(input.fixtureUrl, Uri.parse('http://127.0.0.1:8080/healthz'));
+    expect(input.executionId.value, 'apple-android-macos');
+    expect(input.fixtureUrl, Uri.parse('https://httpbin.org'));
     expect(input.deviceIds, <String, String>{
+      'android': 'emulator-5554',
       'ios': 'simulator-id',
       'macos': 'macos-id',
     });
@@ -415,7 +418,7 @@ void main() {
       '--sdk-ref',
       '20c3786',
       '--fixture-url',
-      'http://127.0.0.1:8080/healthz',
+      'https://httpbin.org',
       '--device',
       'macos=macos-id',
     ]);
@@ -440,7 +443,7 @@ void main() {
         '--sdk-ref',
         '20c3786',
         '--fixture-url',
-        'http://127.0.0.1:8080/healthz',
+        'https://httpbin.org',
         '--device',
         'macos=macos-id',
       ]),
@@ -485,7 +488,7 @@ void main() {
           '--sdk-ref',
           '20c3786',
           '--fixture-url',
-          'http://127.0.0.1:8080/healthz',
+          'https://httpbin.org',
           '--device',
           'macos=macos-id',
           '--report-out',
@@ -532,7 +535,7 @@ void main() {
 
       expect(exitCode, 0);
       expect(setRuns, 1);
-      expect(identityDigestRuns, 2);
+      expect(identityDigestRuns, 1);
       expect(consumers, <String>['abi']);
       expect(commands, hasLength(4));
       for (final command in commands) {
@@ -551,7 +554,7 @@ void main() {
   );
 
   test(
-    'release-candidate aggregate requires four blocking platforms',
+    'release-candidate aggregate requires five blocking platforms',
     () async {
       final reportDirectory = await Directory.systemTemp.createTemp(
         'nexa_http_candidate_aggregate_',
@@ -562,6 +565,7 @@ void main() {
         'candidate-ios',
         'candidate-macos',
         'candidate-windows',
+        'candidate-linux',
       ]) {
         await File('${reportDirectory.path}/$executionId.json').writeAsString(
           jsonEncode(
@@ -622,7 +626,7 @@ void main() {
           '--sdk-ref',
           '20c3786',
           '--fixture-url',
-          'http://127.0.0.1:8080/healthz',
+          'https://httpbin.org',
           '--device',
           'macos=macos-id',
         ],
@@ -662,7 +666,7 @@ void main() {
         '--ref',
         'v2.0.0',
         '--fixture-url',
-        'http://127.0.0.1:8080/healthz',
+        'https://httpbin.org',
         '--device',
         'windows=windows',
       ],

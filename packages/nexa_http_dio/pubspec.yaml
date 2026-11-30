@@ -1,0 +1,16 @@
+name: nexa_http_dio
+description: "Thin Dio HttpClientAdapter backed by the nexa_http Rust Native Assets transport."
+version: 3.0.0
+publish_to: none
+
+environment:
+  sdk: ^3.11.0
+
+dependencies:
+  dio: ^5.7.0
+  nexa_http:
+    path: ../..
+
+dev_dependencies:
+  lints: ^5.1.1
+  test: ^1.26.3

@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:path/path.dart' as p;
 import 'package:test/test.dart';
 
 import '../../scripts/verification/catalog.dart';
@@ -227,11 +226,8 @@ void main() {
 
       await const VerificationExecutor().execute(plan);
 
-      expect(commands, hasLength(6));
-      expect(
-        commands.first.workingDirectory,
-        p.join('/workspace', 'packages', 'nexa_http_native_internal'),
-      );
+      expect(commands, hasLength(2));
+      expect(commands.first.workingDirectory, '/workspace');
       expect(commands.first.executable, 'dart');
       expect(commands.first.arguments, <String>[
         'run',
@@ -242,9 +238,7 @@ void main() {
       expect(commands.last.executable, 'git');
       expect(
         commands.last.arguments,
-        contains(
-          'packages/nexa_http_native_windows/lib/src/native/nexa_http_native_ffi.dart',
-        ),
+        contains('lib/src/native/nexa_http_native_ffi.dart'),
       );
     },
   );

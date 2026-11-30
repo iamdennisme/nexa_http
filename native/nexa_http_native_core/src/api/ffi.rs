@@ -1,4 +1,4 @@
-use crate::api::error::{NativeError, NativeHttpError};
+use crate::api::error::NativeError;
 use crate::api::response::NativeHttpOwnedBody;
 use std::collections::HashMap;
 use std::ffi::{CString, c_char};
@@ -33,18 +33,17 @@ pub(crate) fn clear_last_error_json() {
 }
 
 pub(crate) fn store_bootstrap_error(stage: &'static str, error: NativeError) {
-    let mut details = error.details.unwrap_or_default();
+    let mut details = error.details.map(|d| *d).unwrap_or_default();
     details.insert("stage".to_string(), stage.to_string());
     details.insert("native_code".to_string(), error.code.to_string());
     details.insert("native_message".to_string(), error.message.clone());
 
-    let serialized = serde_json::to_string(&NativeHttpError {
-        code: "native_bootstrap_failed".to_string(),
+    let serialized = serde_json::to_string(&NativeError {
+        code: "native_bootstrap_failed",
         message: "The nexa_http native bootstrap failed.".to_string(),
-        status_code: None,
         is_timeout: false,
         uri: None,
-        details: Some(details),
+        details: Some(Box::new(details)),
     })
     .unwrap_or_else(|_| {
         r#"{"code":"native_bootstrap_failed","message":"The nexa_http native bootstrap failed.","is_timeout":false,"details":{"stage":"serialization"}} "#.trim().to_string()

@@ -1,94 +1,119 @@
-import 'package:flutter_test/flutter_test.dart';
-import 'package:nexa_http/nexa_http.dart';
-import 'package:nexa_http_demo/src/benchmark/benchmark_models.dart';
+import 'dart:convert';
+import 'dart:typed_data';
 
+import 'package:flutter_test/flutter_test.dart';
 import 'package:nexa_http_demo/main.dart';
+import 'package:nexa_http_demo/src/benchmark/benchmark_models.dart';
+import 'package:nexa_http_demo/src/functional/functional_scenarios.dart';
 
 void main() {
-  testWidgets('renders HTTP playground and benchmark demos', (
+  testWidgets('renders Functional and Performance tabs cleanly', (
     WidgetTester tester,
   ) async {
     await tester.pumpWidget(const NexaHttpDemoApp());
     await tester.pump();
 
-    expect(find.text('nexa_http Demo'), findsOneWidget);
-    expect(find.text('HTTP Playground'), findsNWidgets(2));
-    expect(find.text('Benchmark'), findsOneWidget);
-    expect(find.text('Request Playground'), findsOneWidget);
-    expect(find.text('Send Request'), findsOneWidget);
+    expect(find.text('nexa_http'), findsWidgets);
+    expect(find.text('Functional'), findsOneWidget);
+    expect(find.text('Performance'), findsOneWidget);
+    expect(find.text('Compare'), findsOneWidget);
+    expect(find.text('Run All'), findsOneWidget);
+    expect(find.text('GET'), findsWidgets);
+    expect(find.text('POST JSON'), findsOneWidget);
   });
 
-  testWidgets('shows benchmark controls after switching demos', (
+  testWidgets('runs selected scenario in Compare mode (Dio vs Dio Rust)', (
     WidgetTester tester,
   ) async {
-    await tester.pumpWidget(const NexaHttpDemoApp());
-    await tester.pump();
-
-    await tester.tap(find.text('Benchmark'));
-    await tester.pumpAndSettle();
-
-    expect(find.text('Concurrent Benchmark'), findsOneWidget);
-    expect(find.text('Scenario'), findsOneWidget);
-    expect(find.text('Bytes'), findsOneWidget);
-    expect(find.text('Image'), findsOneWidget);
-    expect(find.text('Concurrency'), findsOneWidget);
-    expect(find.text('Total Requests'), findsOneWidget);
-    expect(find.text('Warmup Requests'), findsOneWidget);
-    expect(find.text('Run Benchmark'), findsOneWidget);
-    expect(find.text('nexa_http'), findsOneWidget);
-    expect(find.text('Dart HttpClient'), findsOneWidget);
-  });
-
-  testWidgets('can start directly on the benchmark demo', (
-    WidgetTester tester,
-  ) async {
-    await tester.pumpWidget(
-      const NexaHttpDemoApp(initialSection: ExampleDemoSection.benchmark),
-    );
-    await tester.pump();
-
-    expect(find.text('Concurrent Benchmark'), findsOneWidget);
-    expect(find.text('Run Benchmark'), findsOneWidget);
-  });
-
-  testWidgets('creates the lightweight client synchronously during build', (
-    WidgetTester tester,
-  ) async {
-    var createClientCallCount = 0;
+    final invokedEngines = <FunctionalEngine>[];
 
     await tester.pumpWidget(
       NexaHttpDemoApp(
-        createClient: () {
-          createClientCallCount += 1;
-          return NexaHttpClient();
+        executeScenario: ({
+          required engine,
+          required scenario,
+          required uri,
+          required method,
+          required headers,
+          bodyBytes,
+        }) async {
+          invokedEngines.add(engine);
+          return FunctionalRunResult(
+            engine: engine,
+            passed: true,
+            elapsed: Duration(
+              milliseconds: engine == FunctionalEngine.dio ? 180 : 120,
+            ),
+            statusCode: 200,
+            headers: const <String, List<String>>{
+              'content-type': <String>['application/json'],
+            },
+            bodyBytes: Uint8List.fromList(utf8.encode('{"ok":true}')),
+          );
         },
       ),
     );
+    await tester.pumpAndSettle();
 
-    expect(createClientCallCount, 1);
-    expect(
-      find.text('Transport initializes lazily on first request.'),
-      findsOneWidget,
-    );
+    await tester.tap(find.text('Run'));
+    await tester.pumpAndSettle();
+
+    expect(invokedEngines, <FunctionalEngine>[
+      FunctionalEngine.dio,
+      FunctionalEngine.dioRust,
+    ]);
+    expect(find.text('PASS · 200'), findsNWidgets(2));
+    expect(find.text('180 ms'), findsOneWidget);
+    expect(find.text('120 ms'), findsOneWidget);
   });
 
-  testWidgets('renders richer benchmark metrics after execution', (
+  testWidgets('switches to Performance tab with Dio vs Dio (Rust) default', (
+    WidgetTester tester,
+  ) async {
+    await tester.pumpWidget(const NexaHttpDemoApp());
+    await tester.pump();
+
+    await tester.tap(find.text('Performance'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Dio vs Dio (Rust)'), findsOneWidget);
+    expect(find.text('Dart vs nexa_http'), findsOneWidget);
+    expect(find.text('Bytes'), findsWidgets);
+    expect(find.text('PNG'), findsOneWidget);
+    expect(find.text('Run Benchmark'), findsOneWidget);
+  });
+
+  testWidgets('renders Performance comparison bars and metrics cards', (
     WidgetTester tester,
   ) async {
     const config = BenchmarkConfig(
-      baseUrl: 'http://127.0.0.1:8080',
+      baseUrl: 'https://httpbin.org',
       scenario: BenchmarkScenario.bytes,
       concurrency: 4,
       totalRequests: 12,
       payloadSize: 2048,
       warmupRequests: 2,
       timeoutMillis: 3000,
+      pair: BenchmarkPair.dioVsDioRust,
     );
-    final dartMetrics = BenchmarkMetrics.fromSamples(
-      transportLabel: 'Dart HttpClient',
+    final dioMetrics = BenchmarkMetrics.fromSamples(
+      transportLabel: 'Dio',
       totalDuration: const Duration(milliseconds: 250),
       firstRequestLatency: const Duration(milliseconds: 45),
       runOrderIndex: 0,
+      samples: const <BenchmarkSample>[
+        BenchmarkSample(
+          latency: Duration(milliseconds: 20),
+          bytesReceived: 1024,
+          isSuccess: true,
+        ),
+      ],
+    );
+    final dioRustMetrics = BenchmarkMetrics.fromSamples(
+      transportLabel: 'Dio (Rust)',
+      totalDuration: const Duration(milliseconds: 180),
+      firstRequestLatency: const Duration(milliseconds: 25),
+      runOrderIndex: 1,
       samples: const <BenchmarkSample>[
         BenchmarkSample(
           latency: Duration(milliseconds: 12),
@@ -97,30 +122,17 @@ void main() {
         ),
       ],
     );
-    final nexaMetrics = BenchmarkMetrics.fromSamples(
-      transportLabel: 'nexa_http',
-      totalDuration: const Duration(milliseconds: 180),
-      firstRequestLatency: const Duration(milliseconds: 18),
-      runOrderIndex: 1,
-      samples: const <BenchmarkSample>[
-        BenchmarkSample(
-          latency: Duration(milliseconds: 9),
-          bytesReceived: 1024,
-          isSuccess: true,
-        ),
-      ],
-    );
 
     await tester.pumpWidget(
       NexaHttpDemoApp(
-        initialSection: ExampleDemoSection.benchmark,
+        initialSection: ExampleDemoSection.performance,
         autoRunBenchmark: true,
         initialBenchmarkConfig: config,
         executeBenchmark: (receivedConfig) async {
-          expect(receivedConfig.baseUrl, config.baseUrl);
+          expect(receivedConfig.pair, BenchmarkPair.dioVsDioRust);
           return BenchmarkExecutionResult(
-            dartMetrics: dartMetrics,
-            nexaMetrics: nexaMetrics,
+            dartMetrics: dioMetrics,
+            nexaMetrics: dioRustMetrics,
           );
         },
       ),
@@ -128,8 +140,11 @@ void main() {
     await tester.pump();
     await tester.pumpAndSettle();
 
+    expect(find.text('Latency (ms)'), findsOneWidget);
+    expect(find.text('Dio'), findsWidgets);
+    expect(find.text('Dio (Rust)'), findsWidgets);
     expect(find.text('First Request'), findsNWidgets(2));
     expect(find.text('Post-warmup Avg'), findsNWidgets(2));
-    expect(find.text('P99 Latency'), findsNWidgets(2));
+    expect(find.text('P50 / P95 / P99'), findsNWidgets(2));
   });
 }

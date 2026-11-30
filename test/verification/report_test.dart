@@ -1,4 +1,4 @@
-import 'package:nexa_http_native_internal/nexa_http_native_internal.dart';
+import 'package:nexa_http/src/native/nexa_http_native_build_hook.dart';
 import 'package:test/test.dart';
 
 import '../../scripts/verification/model.dart';
@@ -11,16 +11,16 @@ void main() {
       () => verifyAggregateCoverage(
         suiteId: VerificationSuiteId.verifyIntegration,
         expectedExecutionIds: const <VerificationExecutionId>[
-          VerificationExecutionId('android-linux'),
-          VerificationExecutionId('apple-macos'),
+          VerificationExecutionId('linux-x64'),
+          VerificationExecutionId('apple-android-macos'),
           VerificationExecutionId('windows-x64'),
         ],
         expectedCheckIds: const <VerificationCheckId>[
           VerificationCheckId('native-build'),
         ],
         reports: <VerificationCoverageReport>[
-          _emptyIntegrationReport('android-linux'),
-          _emptyIntegrationReport('apple-macos'),
+          _emptyIntegrationReport('linux-x64'),
+          _emptyIntegrationReport('apple-android-macos'),
           _emptyIntegrationReport('windows-x64'),
         ],
       ),
@@ -48,7 +48,7 @@ void main() {
       VerificationSuiteId.verifyIntegration,
     );
     final apple = reports.singleWhere(
-      (report) => report.executionId.value == 'apple-macos',
+      (report) => report.executionId.value == 'apple-android-macos',
     );
     final runtimeProofs = <VerificationRuntimePayloadProof>[
       for (final proof in apple.runtimePayloadProofs)
@@ -57,8 +57,10 @@ void main() {
           nativeAssetId: proof.nativeAssetId,
           absolutePackagedFile: proof.absolutePackagedFile,
           sha256:
-              'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
-              'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee',
+              proof.target.targetOS == 'ios' || proof.target.targetOS == 'macos'
+              ? 'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+                    'eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee'
+              : proof.sha256,
           identitySha256: proof.identitySha256,
           payloadCount: proof.payloadCount,
           requestCompleted: proof.requestCompleted,
@@ -84,7 +86,7 @@ void main() {
       VerificationSuiteId.verifyIntegration,
     );
     final apple = reports.singleWhere(
-      (report) => report.executionId.value == 'apple-macos',
+      (report) => report.executionId.value == 'apple-android-macos',
     );
     _replaceReport(
       reports,
@@ -107,16 +109,16 @@ void main() {
     final reports = _completeNativeProofReports(
       VerificationSuiteId.verifyIntegration,
     );
-    final android = reports.singleWhere(
-      (report) => report.executionId.value == 'android-linux',
+    final apple = reports.singleWhere(
+      (report) => report.executionId.value == 'apple-android-macos',
     );
     _replaceReport(
       reports,
-      android,
+      apple,
       preparedArtifactProofs: <VerificationPreparedArtifactProof>[
-        android.preparedArtifactProofs.first,
-        android.preparedArtifactProofs.first,
-        android.preparedArtifactProofs.last,
+        apple.preparedArtifactProofs.first,
+        apple.preparedArtifactProofs.first,
+        ...apple.preparedArtifactProofs.skip(2),
       ],
     );
 

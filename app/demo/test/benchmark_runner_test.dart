@@ -9,7 +9,7 @@ void main() {
   group('BenchmarkRunner', () {
     test('builds unique byte request URIs from config', () {
       const config = BenchmarkConfig(
-        baseUrl: 'http://127.0.0.1:8080',
+        baseUrl: 'https://httpbin.org',
         scenario: BenchmarkScenario.bytes,
         concurrency: 4,
         totalRequests: 3,
@@ -25,8 +25,7 @@ void main() {
       );
 
       expect(uris, hasLength(3));
-      expect(uris[0].path, '/bytes');
-      expect(uris[0].queryParameters['size'], '2048');
+      expect(uris[0].path, '/bytes/2048');
       expect(uris[0].queryParameters['seed'], '0');
       expect(uris[1].queryParameters['seed'], '1');
       expect(uris[2].queryParameters['seed'], '2');
@@ -34,7 +33,7 @@ void main() {
 
     test('builds unique image request URIs from config', () {
       const config = BenchmarkConfig(
-        baseUrl: 'http://127.0.0.1:8080',
+        baseUrl: 'https://httpbin.org',
         scenario: BenchmarkScenario.image,
         concurrency: 2,
         totalRequests: 2,
@@ -47,8 +46,8 @@ void main() {
       final first = runner.buildRequestUri(config: config, requestIndex: 0);
       final second = runner.buildRequestUri(config: config, requestIndex: 1);
 
-      expect(first.path, '/image');
-      expect(second.path, '/image');
+      expect(first.path, '/image/png');
+      expect(second.path, '/image/png');
       expect(first.queryParameters['id'], 'image-0');
       expect(second.queryParameters['id'], 'image-1');
     });
@@ -57,7 +56,7 @@ void main() {
       'captures first-request latency separately and keeps measured totals stable',
       () async {
         const config = BenchmarkConfig(
-          baseUrl: 'http://127.0.0.1:8080',
+          baseUrl: 'https://httpbin.org',
           scenario: BenchmarkScenario.bytes,
           concurrency: 2,
           totalRequests: 3,
@@ -87,7 +86,7 @@ void main() {
       'continues when the first request fails and still measures the main run',
       () async {
         const config = BenchmarkConfig(
-          baseUrl: 'http://127.0.0.1:8080',
+          baseUrl: 'https://httpbin.org',
           scenario: BenchmarkScenario.bytes,
           concurrency: 2,
           totalRequests: 3,
@@ -178,7 +177,7 @@ void main() {
 
     test('exports richer benchmark payload fields', () {
       const config = BenchmarkConfig(
-        baseUrl: 'http://127.0.0.1:8080',
+        baseUrl: 'https://httpbin.org',
         scenario: BenchmarkScenario.bytes,
         concurrency: 4,
         totalRequests: 12,
